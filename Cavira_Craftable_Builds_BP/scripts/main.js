@@ -19,7 +19,8 @@ import { constructStaged, restoreStaged, worldBounds } from "./construction_engi
 import { sectionPlan, sectionBounds } from "./sections.js";
 import { compileHologramSource, modelHologram, startHologram } from "./hologram.js";
 import { installRunwayLights, registerRunwayLights } from "./runway_lights.js";
-import { installBlastDoors, registerBlastDoor } from "./blast_doors.js";
+import { installBlastDoors, registerBlastDoor, nearbyDoorBuilds, commandDoor } from "./blast_doors.js";
+import { buildMountainFighterBaseStd, buildMountainFighterBaseLong } from "./structures/mountain_fighter_base.js";
 import { buildMountainFighterHangar, buildHiddenFighterStrip, buildHiddenFighterStripTurnpad } from "./structures/mountain_base.js";
 import { scanTerrain } from "./terrain_scan.js";
 import { buildApron, buildHeliportQuad } from "./structures/aprons.js";
@@ -204,6 +205,8 @@ async function showMainMenu(player) {
   const resumable = LAST_BUILDS.get(player.id);
   const canResume = Boolean(resumable?.resume);
   if (canResume) form.button(`§e▶ Resume ${resumable.structureName}\n§7section ${resumable.snapshots.length + 1} of ${resumable.resume.plan.length}`);
+  const doorBuilds = nearbyDoorBuilds(player);
+  if (doorBuilds.length) form.button("§8▲ §fBase Blast Doors\n§7open, close or launch-cycle your doors");
   for (const category of CATEGORIES) form.button(`${category.icon} §f${category.name}`);
   form.button("§c↶ Undo Last Build");
   const response = await form.show(player);
@@ -213,8 +216,50 @@ async function showMainMenu(player) {
     if (sel === 0) return resumeSections(player);
     sel -= 1;
   }
+  if (doorBuilds.length) {
+    if (sel === 0) return showDoorMenu(player);
+    sel -= 1;
+  }
   if (sel === CATEGORIES.length) return undoLastBuild(player);
   await showCategoryMenu(player, CATEGORIES[sel].id);
+}
+
+/** Tablet: control the blast doors of nearby hidden bases. */
+async function showDoorMenu(player) {
+  const builds = nearbyDoorBuilds(player);
+  if (!builds.length) return tell(player, "§7No blast doors within 512 blocks.");
+  const entries = [];
+  const form = new ActionFormData().title("Base Blast Doors").body("Doors open while a lever is on, after Open, or during a launch cycle (opens, then closes 3 s after you pass through).");
+  for (const b of builds) {
+    if (b.doors.length > 1) {
+      form.button(`§a✈ Launch: ${b.name}\n§7cycle every door, closes behind you`);
+      entries.push({ b, all: true });
+    }
+    b.doors.forEach((d, i) => {
+      const st = d.cycle ? "§bcycling" : d.state === "open" ? "§aopen" : d.state === "shut" ? "§7shut" : "§emoving";
+      form.button(`§f${d.name} §8(${b.name}, ${b.dist} m)\n${st}`);
+      entries.push({ b, i });
+    });
+  }
+  const res = await form.show(player);
+  if (res.canceled || res.selection === undefined) return;
+  const e = entries[res.selection];
+  if (e.all) {
+    e.b.doors.forEach((_, i) => commandDoor(e.b.record, i, "cycle"));
+    return tell(player, "§aLaunch cycle started:§7 every door opens and closes 3 s after you pass through it (or after 60 s).");
+  }
+  const d = e.b.doors[e.i];
+  const pick = await new ActionFormData()
+    .title(d.name)
+    .body(`${e.b.name}, ${e.b.dist} blocks away. Currently ${d.state}.`)
+    .button("§aOpen\n§7stays open until you close it")
+    .button("§cClose")
+    .button("§bLaunch cycle\n§7open, close behind me")
+    .button("Back")
+    .show(player);
+  if (pick.canceled || pick.selection === undefined) return;
+  if (pick.selection === 3) return showDoorMenu(player);
+  tell(player, commandDoor(e.b.record, e.i, ["open", "close", "cycle"][pick.selection]));
 }
 
 async function showCategoryMenu(player, categoryId) {
@@ -829,6 +874,8 @@ export function runBuilder(structureId, dimension, origin, rotation, variantId, 
     case "taxiway_corner":
       buildTaxiwayCornerV2(dimension, origin, rotation, variantId);
       break;
+    case "mountain_fighter_base": buildMountainFighterBaseStd(dimension, origin, rotation, variantId, options); break;
+    case "mountain_fighter_base_long": buildMountainFighterBaseLong(dimension, origin, rotation, variantId, options); break;
     case "mountain_fighter_hangar": buildMountainFighterHangar(dimension, origin, rotation, variantId); break;
     case "hidden_fighter_strip": buildHiddenFighterStrip(dimension, origin, rotation, variantId); break;
     case "hidden_fighter_strip_turnpad": buildHiddenFighterStripTurnpad(dimension, origin, rotation, variantId); break;

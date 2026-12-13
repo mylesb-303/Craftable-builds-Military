@@ -1,28 +1,39 @@
 import { world, system, BlockPermutation } from "@minecraft/server";
 import { toWorldLocation } from "./placement.js";
-import { BLAST_DOOR, DOOR_SPAN, doorCell, MOUNTAIN_SIZES } from "./structures/mountain_base.js";
+import { doorCell, doorSpan, doorSteps } from "./door_geometry.js";
+import { BLAST_DOOR, MOUNTAIN_SIZES } from "./structures/mountain_base.js";
+import { BASE_DOORS, BASE_SIZES } from "./structures/mountain_fighter_base.js";
 
 // ---------------------------------------------------------------------------
-// Redstone-controlled sliding blast doors (v1.13).
-// Each Mountain Fighter Hangar registers its door here. The door opens while
-// ANY of its control lamps is powered by redstone (the levers built on top of
-// them, or anything the player wires to the lamps: buttons with repeaters,
-// pressure plates, daylight sensors, observers...). The two leaves slide
-// sideways into pockets in the rock, one block every STEP_TICKS, and stop
-// closing if a player, mob or vehicle is in the doorway.
-// Script-moved rather than piston-driven: a 27×10 two-leaf door is far past
-// what pistons can move reliably on Bedrock (12-block push limit, and pistons
-// behave differently across devices and on Realms).
-// Records persist in a world dynamic property and remove themselves once the
-// hangar's control lamps are all gone (undone or demolished).
+// Sliding blast doors (v1.13.1).
+// A door is open while ANY of these is true:
+//   * one of its control lamps is powered by redstone (the levers built on top
+//     of them, or anything wired to the lamps: plates, observers, latches...)
+//   * it was opened from the tablet (Base Blast Doors → Open)
+//   * a "launch cycle" is running: the door opens, waits for an aircraft or
+//     player to pass through, and closes again 3 s after the doorway is clear
+//     (or after 60 s if nothing comes through)
+// Leaves slide sideways into pockets in the rock, one block every STEP_TICKS,
+// and never close on anything standing in the doorway or overwrite player
+// blocks. Script-moved: a 37×20 door is far beyond what pistons can move
+// reliably on Bedrock. Records persist in a world dynamic property and drop
+// out once all of a build's control lamps are gone (undone or demolished).
 // ---------------------------------------------------------------------------
 
 const PROP = "cavira:blast_doors";
 const MAX = 16;
 const STEP_TICKS = 3;
-const SIZE = MOUNTAIN_SIZES.mountain_fighter_hangar;
+const CYCLE_MAX = 1200;   // a launch cycle gives up after 60 s with nothing passing
+const CLEAR_TICKS = 60;   // ...and closes 3 s after the aircraft has passed
 const LAMP = /redstone_lamp$/;
 const FREE = /(:air$|light_block)/;
+
+/** Door types: structure id -> { size, doors }. */
+const TYPES = {
+  mountain_fighter_hangar: { size: MOUNTAIN_SIZES.mountain_fighter_hangar, doors: [BLAST_DOOR] },
+  ...Object.fromEntries(Object.keys(BASE_DOORS).map((id) => [id, { size: BASE_SIZES[id], doors: BASE_DOORS[id] }]))
+};
+const NAMES = { mountain_fighter_hangar: "Mountain Hangar", mountain_fighter_base: "Mountain Fighter Base", mountain_fighter_base_long: "Mountain Fighter Base (Long)" };
 
 let records = [];
 const perms = new Map();
@@ -32,30 +43,44 @@ const perm = (id) => {
   return p;
 };
 
+function normalise(r) {
+  r.type ??= "mountain_fighter_hangar"; // v1.13.0 records
+  const T = TYPES[r.type];
+  if (!T) return false;
+  const old = r.doors ?? [{ k: r.k ?? 0 }];
+  r.doors = T.doors.map((d, i) => ({ k: Math.max(0, Math.min(doorSteps(d), old[i]?.k | 0)), manual: !!old[i]?.manual, cycle: 0, seen: false, clear: 0, wait: 0 }));
+  delete r.k;
+  return true;
+}
+
 function load() {
   try {
     records = JSON.parse(String(world.getDynamicProperty(PROP) ?? "[]"));
   } catch {
     records = [];
   }
-  for (const r of records) { r.k = Math.max(0, Math.min(BLAST_DOOR.steps, r.k | 0)); r.wait = 0; }
+  records = records.filter(normalise);
 }
 
 function save() {
   try {
-    world.setDynamicProperty(PROP, JSON.stringify(records.map(({ dim, origin, rotation, k }) => ({ dim, origin, rotation, k }))));
+    world.setDynamicProperty(PROP, JSON.stringify(records.map(({ type, dim, origin, rotation, doors }) => ({
+      type, dim, origin, rotation, doors: doors.map(({ k, manual }) => ({ k, manual }))
+    }))));
   } catch {
-    // dynamic property too large or unavailable: the door still works this session
+    // too large or unavailable: doors still work this session
   }
 }
 
-const W = (r, x, y, z) => toWorldLocation(r.origin, { x, y, z }, SIZE, r.rotation);
+const W = (r, x, y, z) => toWorldLocation(r.origin, { x, y, z }, TYPES[r.type].size, r.rotation);
 
-/** Registers a newly built hangar door (shut). */
+/** Registers a newly built door-carrying build (doors start shut). */
 export function registerBlastDoor(structureId, dimension, origin, rotation) {
-  if (structureId !== "mountain_fighter_hangar") return;
+  if (!TYPES[structureId]) return;
   records = records.filter((r) => !(r.dim === dimension.id && r.origin.x === origin.x && r.origin.y === origin.y && r.origin.z === origin.z));
-  records.push({ dim: dimension.id, origin, rotation, k: 0, wait: 0 });
+  const r = { type: structureId, dim: dimension.id, origin, rotation };
+  normalise(r);
+  records.push(r);
   while (records.length > MAX) records.shift();
   save();
 }
@@ -75,33 +100,32 @@ function sensor(dimension, loc) {
   }
 }
 
-/** True if a player, mob or vehicle stands in the closing doorway. */
-function blocked(dimension, r) {
-  const a = W(r, BLAST_DOOR.west.x1, BLAST_DOOR.y1, BLAST_DOOR.z[0]);
-  const b = W(r, BLAST_DOOR.east.x2, BLAST_DOOR.y2, BLAST_DOOR.z[1]);
+/** Entities (not items/xp) in the local box x1..x2, y1..y2, z1..z2. */
+function entitiesIn(dimension, r, x1, y1, z1, x2, y2, z2) {
+  const a = W(r, x1, y1, z1), b = W(r, x2, y2, z2);
   const min = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), z: Math.min(a.z, b.z) };
   const volume = { x: Math.abs(a.x - b.x) + 1, y: Math.abs(a.y - b.y) + 1, z: Math.abs(a.z - b.z) + 1 };
   try {
-    return dimension.getEntities({ location: min, volume }).some((e) => e.typeId !== "minecraft:item" && e.typeId !== "minecraft:xp_orb");
+    return dimension.getEntities({ location: min, volume }).filter((e) => e.typeId !== "minecraft:item" && e.typeId !== "minecraft:xp_orb").length;
   } catch {
-    return false;
+    return 0;
   }
 }
 
-/** Moves the door from step `from` to `to` (adjacent), writing only cells that change. */
-function move(dimension, r, from, to) {
-  for (let li = 0; li < 2; li++) for (let y = BLAST_DOOR.y1; y <= BLAST_DOOR.y2; y++) for (let x = DOOR_SPAN[0]; x <= DOOR_SPAN[1]; x++) {
-    const want = doorCell(x, y, li, to);
-    if (want === doorCell(x, y, li, from)) continue;
-    const loc = W(r, x, y, BLAST_DOOR.z[li]);
+/** Moves door `d` from step `from` to the adjacent step `to`, writing only changed cells. */
+function move(dimension, r, d, from, to) {
+  const [a, b] = doorSpan(d);
+  for (let li = 0; li < 2; li++) for (let y = d.y1; y <= d.y2; y++) for (let x = a; x <= b; x++) {
+    const want = doorCell(d, x, y, li, to);
+    const prev = doorCell(d, x, y, li, from);
+    if (want === prev) continue;
     try {
-      const b = dimension.getBlock(loc);
-      if (!b) return false;
-      const now = b.typeId;
-      if (now === want || (want === "air" && FREE.test(now))) continue; // already right
-      const prev = doorCell(x, y, li, from);
+      const blk = dimension.getBlock(W(r, x, y, d.z[li]));
+      if (!blk) return false;
+      const now = blk.typeId;
+      if (now === want || (want === "air" && FREE.test(now))) continue;
       if (!(FREE.test(now) || now === prev)) continue; // never overwrite something a player put there
-      b.setPermutation(perm(want));
+      blk.setPermutation(perm(want));
     } catch {
       return false;
     }
@@ -109,38 +133,102 @@ function move(dimension, r, from, to) {
   return true;
 }
 
-function sound(dimension, r, id) {
+function sound(dimension, r, d, id) {
   try {
-    dimension.playSound(id, W(r, (BLAST_DOOR.west.x1 + BLAST_DOOR.east.x2) >> 1, BLAST_DOOR.y1 + 2, BLAST_DOOR.z[0]), { volume: 1.5, pitch: 0.6 });
+    dimension.playSound(id, W(r, (d.west.x1 + d.east.x2) >> 1, d.y1 + 3, d.z[0]), { volume: 2, pitch: 0.6 });
   } catch {
-    // sound is cosmetic
+    // cosmetic
   }
+}
+
+function stepDoor(dimension, r, d, s) {
+  const states = d.sensors.map((p) => sensor(dimension, W(r, p.x, p.y, p.z)));
+  if (states.every((x) => x === "unloaded")) return "unloaded";
+  if (states.every((x) => x === "gone")) return "gone";
+  // launch cycle: wait for something to pass through, then close once the doorway is clear
+  if (s.cycle > 0) {
+    const busy = entitiesIn(dimension, r, d.west.x1, d.y1, d.zone[0], d.east.x2, d.y2, d.zone[1]);
+    if (busy) { s.seen = true; s.clear = 0; s.cycle = Math.max(s.cycle, CLEAR_TICKS * 2); }
+    else if (s.seen && (s.clear += 4) >= CLEAR_TICKS) s.cycle = 0;
+    if (s.cycle > 0) s.cycle = Math.max(0, s.cycle - 4);
+  }
+  const steps = doorSteps(d);
+  const target = states.includes("on") || s.manual || s.cycle > 0 ? steps : 0;
+  if (target === s.k) return "idle";
+  const next = s.k + (target > s.k ? 1 : -1);
+  if (next < s.k && entitiesIn(dimension, r, d.west.x1, d.y1, d.z[0], d.east.x2, d.y2, d.z[1])) { s.wait = 10; return "moving"; }
+  if (!move(dimension, r, d, s.k, next)) return "moving"; // part unloaded: retry later
+  if (s.k === 0 || s.k === steps) sound(dimension, r, d, next > s.k ? "tile.piston.out" : "tile.piston.in");
+  s.k = next;
+  s.wait = STEP_TICKS - 1;
+  return s.k === 0 || s.k === steps ? "settled" : "moving";
 }
 
 function step() {
   if (!records.length) return;
   let dirty = false;
   for (const r of records) {
-    if (r.wait > 0) { r.wait--; continue; }
     let dimension;
     try { dimension = world.getDimension(r.dim); } catch { continue; }
-    const states = BLAST_DOOR.sensors.map((s) => sensor(dimension, W(r, s.x, s.y, s.z)));
-    if (states.every((s) => s === "unloaded")) continue;
-    if (states.every((s) => s === "gone")) { r.dead = true; dirty = true; continue; }
-    const target = states.includes("on") ? BLAST_DOOR.steps : 0;
-    if (target === r.k) { r.wait = 3; continue; } // idle: poll the lamps every 4 ticks
-    const next = r.k + (target > r.k ? 1 : -1);
-    if (next < r.k && blocked(dimension, r)) { r.wait = 10; continue; }
-    if (!move(dimension, r, r.k, next)) continue; // part of the door is unloaded: try again later
-    if (r.k === 0 || r.k === BLAST_DOOR.steps) sound(dimension, r, next > r.k ? "tile.piston.out" : "tile.piston.in");
-    r.k = next;
-    r.wait = STEP_TICKS - 1;
-    if (r.k === 0 || r.k === BLAST_DOOR.steps) dirty = true;
+    let gone = 0;
+    TYPES[r.type].doors.forEach((d, i) => {
+      const s = r.doors[i];
+      if (s.wait > 0) { s.wait--; return; }
+      const res = stepDoor(dimension, r, d, s);
+      if (res === "gone") gone++;
+      if (res === "settled") dirty = true;
+      if (res === "idle" || res === "unloaded") s.wait = 3; // idle doors poll every 4 ticks
+    });
+    if (gone === r.doors.length) { r.dead = true; dirty = true; }
   }
   if (dirty) {
     records = records.filter((r) => !r.dead);
     save();
   }
+}
+
+// ---- tablet control -------------------------------------------------------
+
+/** Door builds in the player's dimension within `range` blocks, nearest first. */
+export function nearbyDoorBuilds(player, range = 512) {
+  const p = player.location;
+  const dim = player.dimension.id;
+  return records
+    .filter((r) => r.dim === dim)
+    .map((r) => ({ r, dist: Math.hypot(r.origin.x - p.x, r.origin.z - p.z) }))
+    .filter((e) => e.dist <= range)
+    .sort((a, b) => a.dist - b.dist)
+    .map(({ r, dist }) => ({
+      record: r,
+      name: NAMES[r.type] ?? r.type,
+      dist: Math.round(dist),
+      doors: TYPES[r.type].doors.map((d, i) => {
+        const s = r.doors[i], steps = doorSteps(d);
+        return { name: d.name, state: s.k === 0 ? "shut" : s.k === steps ? "open" : "moving", manual: s.manual, cycle: s.cycle > 0 };
+      })
+    }));
+}
+
+/** cmd: "open" | "close" | "cycle". Returns a short message for the player. */
+export function commandDoor(record, doorIndex, cmd) {
+  const s = record.doors?.[doorIndex];
+  const d = TYPES[record.type]?.doors[doorIndex];
+  if (!s || !d || !records.includes(record)) return "§cThat door no longer exists.";
+  if (cmd === "open") { s.manual = true; s.cycle = 0; }
+  else if (cmd === "close") { s.manual = false; s.cycle = 0; }
+  else if (cmd === "cycle") { s.manual = false; s.cycle = CYCLE_MAX; s.seen = false; s.clear = 0; }
+  s.wait = 0;
+  save();
+  let lit = false;
+  try {
+    const dimension = world.getDimension(record.dim);
+    lit = d.sensors.some((p) => sensor(dimension, W(record, p.x, p.y, p.z)) === "on");
+  } catch {
+    // unloaded
+  }
+  if (cmd === "close" && lit) return `§e${d.name}: a lever or redstone signal is holding it open — switch it off to close.`;
+  if (cmd === "cycle") return `§a${d.name} opening.§7 It closes 3 s after you pass through (or after 60 s).`;
+  return cmd === "open" ? `§a${d.name} opening.` : `§7${d.name} closing.`;
 }
 
 export function installBlastDoors() {

@@ -75,7 +75,7 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile, ZIP_DEFLATED
-          output = Path("dist/Cavira_Craftable_Builds_1.13.0_Hidden_Mountain_Base.mcaddon")
+          output = Path("dist/Cavira_Craftable_Builds_1.13.1_Hidden_Mountain_Base.mcaddon")
           roots = [Path("Cavira_Craftable_Builds_BP"), Path("Cavira_Craftable_Builds_RP")]
           with ZipFile(output, "w", ZIP_DEFLATED) as archive:
               for root in roots:
@@ -88,5 +88,5 @@ jobs:
       - name: Upload test package
         uses: actions/upload-artifact@v4
         with:
-          name: Cavira-Craftable-Builds-1.13.0-Hidden-Mountain-Base
-          path: dist/Cavira_Craftable_Builds_1.13.0_Hidden_Mountain_Base.mcaddon
+          name: Cavira-Craftable-Builds-1.13.1-Hidden-Mountain-Base
+          path: dist/Cavira_Craftable_Builds_1.13.1_Hidden_Mountain_Base.mcaddon

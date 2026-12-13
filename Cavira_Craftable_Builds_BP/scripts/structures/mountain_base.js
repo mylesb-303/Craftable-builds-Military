@@ -1,5 +1,6 @@
 import { kit } from "../kit.js";
 import { furnishRoom } from "../interiors.js";
+import { doorSpan, doorCell, buildDoorShut } from "../door_geometry.js";
 
 // ---------------------------------------------------------------------------
 // Hidden Mountain Fighter Base (v1.13)
@@ -51,11 +52,12 @@ const ROOMS = [                             // rear rooms behind the tunnel
 const ROOM_Z1 = 3, ROOM_Z2 = 9, ROOM_TOP = WALK + 4;
 
 export const BLAST_DOOR = {
+  name: "Blast door", camo: true,
   z: [D - 4, D - 3],                        // [inner iron face, outer rock-camouflage face]
   y1: WALK, y2: WALK + 9,
   west: { x1: TX1, x2: CX, pocket: [16, TX1 - 1] },      // 14 columns, slides west
   east: { x1: CX + 1, x2: TX2, pocket: [TX2 + 1, 69] },  // 13 columns, slides east
-  steps: 14,
+  zone: [D - 12, D - 1],
   // redstone lamps that open the door while lit (levers sit on top of them)
   sensors: [
     { x: 31, y: WALK - 1, z: D - 2 },      // outside the door, in the floor of the mouth
@@ -63,37 +65,7 @@ export const BLAST_DOOR = {
     { x: 34, y: WALK, z: 6 }               // control room console
   ]
 };
-
-const STRATA = ["minecraft:stone", "minecraft:andesite", "minecraft:stone", "minecraft:tuff", "minecraft:stone", "minecraft:andesite", "minecraft:cobblestone", "minecraft:stone", "minecraft:tuff", "minecraft:andesite"];
-
-/**
- * Block id for a door cell. `leaf` is "west" or "east", `j` the leaf column
- * (0 = west end), `y` the local y, `layer` 0 = inner iron face, 1 = outer rock face.
- * The pattern only changes at the leading and trailing columns so a sliding
- * step rewrites very few blocks.
- */
-export function doorLeafBlock(leaf, j, y, layer) {
-  const last = leaf === "west" ? BLAST_DOOR.west.x2 - BLAST_DOOR.west.x1 : BLAST_DOOR.east.x2 - BLAST_DOOR.east.x1;
-  const leading = leaf === "west" ? j === last : j === 0;
-  const trailing = leaf === "west" ? j === 0 : j === last;
-  const dy = y - BLAST_DOOR.y1;
-  if (layer === 1) return STRATA[dy % STRATA.length];       // looks like the mountain from outside
-  if (leading) return dy % 2 ? "minecraft:black_concrete" : "minecraft:yellow_concrete";
-  if (trailing || dy === 0 || dy === BLAST_DOOR.y2 - BLAST_DOOR.y1) return "minecraft:polished_blackstone";
-  return dy % 3 === 1 ? "minecraft:polished_deepslate" : "minecraft:iron_block";
-}
-
-/** Door cell contents for opening step k (0 = shut): block id or "air", for local x in the door/pocket span. */
-export function doorCell(x, y, layer, k) {
-  const W = BLAST_DOOR.west, E = BLAST_DOOR.east;
-  const kw = Math.min(k, W.x2 - W.x1 + 1), ke = Math.min(k, E.x2 - E.x1 + 1);
-  const jw = x - W.x1 + kw;
-  if (jw >= 0 && jw <= W.x2 - W.x1) return doorLeafBlock("west", jw, y, layer);
-  const je = x - E.x1 - ke;
-  if (je >= 0 && je <= E.x2 - E.x1) return doorLeafBlock("east", je, y, layer);
-  return "air";
-}
-export const DOOR_SPAN = [BLAST_DOOR.west.pocket[0], BLAST_DOOR.east.pocket[1]];
+export const DOOR_SPAN = doorSpan(BLAST_DOOR);
 
 /** Aircraft clearance boxes (checked empty by the envelope test). */
 export const MOUNTAIN_ENVELOPES = {
@@ -205,12 +177,7 @@ export function buildMountainFighterHangar(dimension, origin, rotation, variantI
   }
 
   // 3) blast door, built shut (both leaves closed, pockets empty)
-  for (let y = BLAST_DOOR.y1; y <= BLAST_DOOR.y2; y++) for (let li = 0; li < 2; li++) {
-    for (let x = DOOR_SPAN[0]; x <= DOOR_SPAN[1]; x++) {
-      const id = doorCell(x, y, li, 0);
-      c.set(x, y, BLAST_DOOR.z[li], id === "air" ? B.air : c.P(id));
-    }
-  }
+  buildDoorShut(c, BLAST_DOOR);
   // door frame: hazard-striped jambs and lintel on the inside face
   for (let y = BLAST_DOOR.y1; y <= BLAST_DOOR.y2 + 1; y++) for (const x of [TX1 - 1, TX2 + 1]) c.set(x, y, BLAST_DOOR.z[0] - 1, (y % 2) ? B.yellow : B.black);
   for (let x = TX1 - 1; x <= TX2 + 1; x++) c.set(x, BLAST_DOOR.y2 + 1, BLAST_DOOR.z[0] - 1, (x % 2) ? B.yellow : B.black);
