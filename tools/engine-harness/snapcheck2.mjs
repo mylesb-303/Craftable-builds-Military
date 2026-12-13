@@ -47,6 +47,13 @@ for (const rot of ["south", "west", "north", "east"]) {
   const ag = link(r0, "runway_arresting_gear", "out", `${rot}: runway -> arresting gear`);
   const r1 = ag && link(ag, "runway_straight", "out", `${rot}: arresting gear -> runway`);
   r1 && link(r1, "runway_overrun", "out", `${rot}: runway -> overrun`);
+  const hg = { structure: S.mountain_fighter_hangar, origin: o, rotation: rot };
+  const s1 = link(hg, "hidden_fighter_strip", "out", `${rot}: hangar mouth -> hidden strip`);
+  const s2 = s1 && link(s1, "hidden_fighter_strip", "out", `${rot}: hidden strip -> hidden strip`);
+  s2 && link(s2, "hidden_fighter_strip_turnpad", "out", `${rot}: hidden strip -> turn pad`);
+  s2 && link(s2, "mountain_fighter_hangar", "out", `${rot}: hidden strip -> hangar mouth`);
+  n++; const cross = computeSnap(hg, S.taxiway_straight, "out") === undefined && computeSnap({ structure: S.taxiway_straight, origin: o, rotation: rot }, S.hidden_fighter_strip, "out") === undefined;
+  if (!cross) bad++; console.log(`${cross ? "PASS" : "FAIL"} ${rot}: hidden strip family stays separate from taxiways`);
   n++; const none = computeSnap({ structure: S.runway_overrun, origin: o, rotation: rot }, S.runway_straight, "out") === undefined;
   if (!none) bad++; console.log(`${none ? "PASS" : "FAIL"} ${rot}: overrun ends the runway (no out)`);
 }

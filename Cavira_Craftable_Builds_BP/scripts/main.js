@@ -19,6 +19,8 @@ import { constructStaged, restoreStaged, worldBounds } from "./construction_engi
 import { sectionPlan, sectionBounds } from "./sections.js";
 import { compileHologramSource, modelHologram, startHologram } from "./hologram.js";
 import { installRunwayLights, registerRunwayLights } from "./runway_lights.js";
+import { installBlastDoors, registerBlastDoor } from "./blast_doors.js";
+import { buildMountainFighterHangar, buildHiddenFighterStrip, buildHiddenFighterStripTurnpad } from "./structures/mountain_base.js";
 import { scanTerrain } from "./terrain_scan.js";
 import { buildApron, buildHeliportQuad } from "./structures/aprons.js";
 import { buildTaxiwayCornerLeft, buildTaxiwayStraightLong, buildTaxiwayTJunction, buildRunwayArrestingGear, buildRunwayOverrun, buildIlsLocaliser, buildIlsGlideslope, buildVorBeacon, buildBombLoadingRevetments, buildB52TailDock, buildMq9DroneShelter } from "./structures/airfield_extra.js";
@@ -583,6 +585,7 @@ async function resumeSections(player) {
     LAST_BUILDS.set(player.id, { snapshots: result.snapshots, structureName: structure.name, variantName: variant.name });
     if (structure.snap) LAST_PIECE.set(player.id, { structure, origin, rotation, dimensionId: dimension.id });
     registerRunwayLights(structure.id, dimension, origin, rotation);
+    registerBlastDoor(structure.id, dimension, origin, rotation);
     tell(player, `§a${structure.name} completed (${plan.length} sections).`);
   } catch (error) {
     console.warn(`[CAVIRA] Resume error: ${error}`);
@@ -651,6 +654,7 @@ async function constructPreview(player, session, trial = false) {
     LAST_BUILDS.set(player.id, { snapshots, structureName: structure.name, variantName: variant.name });
     if (structure.snap) LAST_PIECE.set(player.id, { structure, origin, rotation, dimensionId: dimension.id });
     registerRunwayLights(structure.id, dimension, origin, rotation);
+    registerBlastDoor(structure.id, dimension, origin, rotation);
     const r = result.reports ?? {};
     const extras = [];
     if (r.access?.fixed) extras.push(`${r.access.fixed} access route${r.access.fixed === 1 ? "" : "s"} opened`);
@@ -825,6 +829,9 @@ export function runBuilder(structureId, dimension, origin, rotation, variantId, 
     case "taxiway_corner":
       buildTaxiwayCornerV2(dimension, origin, rotation, variantId);
       break;
+    case "mountain_fighter_hangar": buildMountainFighterHangar(dimension, origin, rotation, variantId); break;
+    case "hidden_fighter_strip": buildHiddenFighterStrip(dimension, origin, rotation, variantId); break;
+    case "hidden_fighter_strip_turnpad": buildHiddenFighterStripTurnpad(dimension, origin, rotation, variantId); break;
     case "taxiway_corner_left": buildTaxiwayCornerLeft(dimension, origin, rotation, variantId); break;
     case "taxiway_straight_long": buildTaxiwayStraightLong(dimension, origin, rotation, variantId); break;
     case "taxiway_t_junction": buildTaxiwayTJunction(dimension, origin, rotation, variantId); break;
@@ -945,6 +952,7 @@ world.afterEvents.itemUse.subscribe((event) => {
 
 world.afterEvents.worldLoad.subscribe(() => cleanupLeftovers());
 installRunwayLights();
+installBlastDoors();
 
 installPreviewGuard((playerId) => {
   TRIALS.delete(playerId);

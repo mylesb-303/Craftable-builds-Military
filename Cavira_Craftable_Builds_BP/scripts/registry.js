@@ -3,6 +3,7 @@ import { AIRFIELD_SIZES, AIRFIELD_SNAP } from "./structures/airfield.js";
 import { FULL_RUNWAY_SIZES, FULL_RUNWAY_SNAP } from "./structures/full_runways.js";
 import { CORE_SIZES } from "./structures/core_v2.js";
 import { MAP_ROOM_SIZE } from "./structures/map_room.js";
+import { MOUNTAIN_SIZES, MOUNTAIN_SNAP, MOUNTAIN_ENVELOPES } from "./structures/mountain_base.js";
 import { EXTRA_SIZES, EXTRA_SNAP, EXTRA_ENVELOPES } from "./structures/airfield_extra.js";
 import { APRON_SIZES, APRON_SNAP, HELIPORT_QUAD_SIZE } from "./structures/aprons.js";
 import { ARMY_SIZES, HEAVY_HANGAR_ENVELOPE, PERIMETER_SNAP } from "./structures/army_v2.js";
@@ -18,10 +19,29 @@ export const CATEGORIES = [
   { id: "airfield", name: "Runways & Taxiways", icon: "§e═" },
   { id: "navy", name: "Navy", icon: "§9⚓" },
   { id: "strategic", name: "Strategic / Joint", icon: "§6◆" },
-  { id: "logistics", name: "Logistics & Support", icon: "§e▣" }
+  { id: "logistics", name: "Logistics & Support", icon: "§e▣" },
+  { id: "mountain", name: "Hidden Mountain Base", icon: "§8▲" }
 ];
 
 export const STRUCTURES = {
+  mountain: [
+    {
+      id: "mountain_fighter_hangar", name: "Mountain Fighter Hangar (Tunnel)",
+      description: "Fighter-only hangar bored into a mountain: 27-wide tunnel, 4 side bays (one jet each), control room, pilot ready room and armoury. Redstone-controlled sliding blast doors with a rock-camouflage outer face: flip any door lever (outside, inside or in the control room) to open, or wire your own redstone to the lamps. Only the tunnel is dug, so place it against a mountain face.",
+      size: MOUNTAIN_SIZES.mountain_fighter_hangar, foundationDepth: 2, placementMode: "excavation",
+      snap: MOUNTAIN_SNAP.mountain_fighter_hangar, envelope: MOUNTAIN_ENVELOPES.mountain_fighter_hangar
+    },
+    {
+      id: "hidden_fighter_strip", name: "Hidden Fighter Strip",
+      description: "48-block camouflaged fighter strip, 27 wide, rock-coloured with a faint centreline and flush edge lights. Snaps to the hangar mouth and end to end.",
+      size: MOUNTAIN_SIZES.hidden_fighter_strip, foundationDepth: 2, snap: MOUNTAIN_SNAP.hidden_fighter_strip
+    },
+    {
+      id: "hidden_fighter_strip_turnpad", name: "Hidden Strip Turn Pad",
+      description: "Round turnaround pad for the far end of the hidden strip, so jets can turn 180° and take off back out of the gap. Ends the strip.",
+      size: MOUNTAIN_SIZES.hidden_fighter_strip_turnpad, foundationDepth: 2, snap: MOUNTAIN_SNAP.hidden_fighter_strip_turnpad
+    }
+  ],
   airfield: [
     {
       id: "runway_full_short", name: "Full Runway — Fighter (Short)",
