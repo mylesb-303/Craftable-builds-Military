@@ -24,7 +24,7 @@ export function sectionPlan(structure) {
   const cols = span(x);
   if (cols * span(z) <= SECTION_CHUNKS) return null;
   const rows = Math.max(2, Math.floor(SECTION_CHUNKS / cols));
-  const len = (rows - 1) * 16;
+  const len = structure.sectionLen ?? (rows - 1) * 16; // heavy builders can ask for shorter sections
   const plan = [];
   for (let z2 = z - 1; z2 >= 0; z2 -= len) plan.push([Math.max(0, z2 - len + 1), z2]);
   return plan;

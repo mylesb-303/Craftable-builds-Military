@@ -100,21 +100,27 @@ export const BASE_ENVELOPES = Object.fromEntries(Object.entries(BASE_RUNWAY).map
 const hubTop = (d) => BAY_TOP + Math.round(5 * Math.sqrt(Math.max(0, 1 - (d / R) ** 2)));
 const inBox = (x, z, [x1, x2, z1, z2]) => x >= x1 && x <= x2 && z >= z1 && z <= z2;
 
-function inside(L, x, y, z) {
-  if (y < WALK) return false;
-  if (L.doors.some((d) => inDoorSlot(d, x, y, z))) return true;
+/**
+ * Every hollow in the base is a vertical column from the floor (WALK) up to a
+ * height, so the whole interior is a 2D height map: the top interior row of
+ * column (x, z), or -1 where it is solid rock. Cheap enough to evaluate per
+ * column on consoles (the v1.13.1 3D mask hung the script watchdog).
+ */
+function topAt(L, x, z) {
+  let t = -1;
+  for (const d of L.doors) if (z >= d.z[0] && z <= d.z[1] && x >= d.west.pocket[0] && x <= d.east.pocket[1]) t = Math.max(t, d.y2);
   if (Math.abs(x - CX) <= HALF) {
-    if (z >= RZ1 && z <= L.OZ - 1) return y <= HALL_TOP;            // runway hall
-    if (z >= HZ && z < IZ) return y <= WALK + IN_H;                  // hub → runway door passage
+    if (z >= RZ1 && z <= L.OZ - 1) t = Math.max(t, HALL_TOP);           // runway hall
+    else if (z >= HZ && z < IZ) t = Math.max(t, WALK + IN_H);           // hub → runway door passage
   }
-  if (z >= L.OZ + 2 && z <= L.D - 1 && Math.abs(x - CX) <= HALF + 2) return y <= HALL_TOP; // portal
+  if (z >= L.OZ + 2 && z <= L.D - 1 && Math.abs(x - CX) <= HALF + 2) t = Math.max(t, HALL_TOP); // portal
   const d = Math.hypot(x - CX, z - HZ);
-  if (d <= R + 0.3) return y <= hubTop(d);
-  if (y <= BAY_TOP && (BACK_BAYS.some((b) => inBox(x, z, b)) || L.sideBays.some((b) => inBox(x, z, b)))) return true;
-  if (z >= ROOM_Z1 && z <= ROOM_Z2 && y <= ROOM_TOP && ROOMS.some((r) => x >= r.x1 && x <= r.x2)) return true;
-  if (z > ROOM_Z2 && z <= HZ - R + 8 && y <= WALK + 2 && ROOMS.some((r) => x >= r.door && x <= r.door + 1)) return true;
-  if (y <= WALK + 2 && PERSONNEL.some((b) => inBox(x, z, b))) return true;
-  return false;
+  if (d <= R + 0.3) t = Math.max(t, hubTop(d));
+  if (BACK_BAYS.some((b) => inBox(x, z, b)) || L.sideBays.some((b) => inBox(x, z, b))) t = Math.max(t, BAY_TOP);
+  if (z >= ROOM_Z1 && z <= ROOM_Z2 && ROOMS.some((r) => x >= r.x1 && x <= r.x2)) t = Math.max(t, ROOM_TOP);
+  if (z > ROOM_Z2 && z <= HZ - R + 8 && ROOMS.some((r) => x >= r.door && x <= r.door + 1)) t = Math.max(t, WALK + 2);
+  if (PERSONNEL.some((b) => inBox(x, z, b))) t = Math.max(t, WALK + 2);
+  return t;
 }
 
 export function buildMountainFighterBase(id, dimension, origin, rotation, variantId, options = {}) {
@@ -127,43 +133,51 @@ export function buildMountainFighterBase(id, dimension, origin, rotation, varian
   const warm = c.P("minecraft:ochre_froglight");
 
   // ---- 1) shell: interior air + 2-block reinforced lining (this section's rows only)
+  // Height map with a 2-row margin, then 3×3 and 5×5 max filters: a cell is lining
+  // within 1 (or 2) blocks of a hollow column, i.e. y in [WALK-r, maxTop+r].
   const z0 = Math.max(0, zr1 - 2), z1 = Math.min(D - 1, zr2 + 2), DZ = z1 - z0 + 1;
-  const N = W * H * DZ;
-  const idx = (x, y, z) => (y * DZ + (z - z0)) * W + x;
-  const mask = new Uint8Array(N);
-  for (let y = 0; y < H; y++) for (let z = z0; z <= z1; z++) for (let x = 0; x < W; x++) if (inside(L, x, y, z)) mask[idx(x, y, z)] = 1;
-  const grow = (src) => {
-    let a = src;
-    for (const axis of [0, 1, 2]) {
-      const b = new Uint8Array(a);
-      for (let y = 0; y < H; y++) for (let z = z0; z <= z1; z++) for (let x = 0; x < W; x++) {
-        if (!a[idx(x, y, z)]) continue;
-        for (const s of [-1, 1]) {
-          const nx = axis === 0 ? x + s : x, ny = axis === 1 ? y + s : y, nz = axis === 2 ? z + s : z;
-          if (nx < 0 || ny < 0 || nz < z0 || nx >= W || ny >= H || nz > z1) continue;
-          b[idx(nx, ny, nz)] = 1;
+  const T = new Int16Array(W * DZ);
+  for (let z = z0; z <= z1; z++) for (let x = 0; x < W; x++) T[(z - z0) * W + x] = topAt(L, x, z);
+  const maxF = (src, r) => {
+    const out = new Int16Array(W * DZ).fill(-1);
+    for (let z = 0; z < DZ; z++) for (let x = 0; x < W; x++) {
+      let m = -1;
+      for (let dz = -r; dz <= r; dz++) {
+        const zz = z + dz;
+        if (zz < 0 || zz >= DZ) continue;
+        for (let dx = -r; dx <= r; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= W) continue;
+          const v = src[zz * W + xx];
+          if (v > m) m = v;
         }
       }
-      a = b;
+      out[z * W + x] = m;
     }
-    return a;
+    return out;
   };
-  const d1 = grow(mask), d2 = grow(d1);
-  const deep = c.P("minecraft:deepslate");
-  const portal = (z) => z >= OZ + 2;
-  for (let y = 0; y < H; y++) for (let z = Math.max(z0, zr1); z <= Math.min(z1, zr2); z++) for (let x = 0; x < W; x++) {
-    const i = idx(x, y, z);
-    if (mask[i]) { c.set(x, y, z, B.air); continue; }
-    if (!d2[i]) continue;
-    if (y === SY && inside(L, x, WALK, z)) {
-      const inHall = z >= RZ1 && z < OZ && Math.abs(x - CX) <= HALF;
-      if (portal(z)) c.set(x, y, z, (x * 7 + z * 3) % 5 ? c.P("minecraft:stone_bricks") : c.P("minecraft:mossy_stone_bricks"));
-      else if (inHall) c.set(x, y, z, Math.abs(x - CX) > PAVED ? shoulder(c, x, z) : asphalt(c, x, z));
-      else c.set(x, y, z, B.smooth);
-    } else if (d1[i]) {
-      if (portal(z)) c.set(x, y, z, (x + y) % 4 ? c.P("minecraft:stone_bricks") : c.P("minecraft:cracked_stone_bricks"));
-      else c.set(x, y, z, y <= WALK + 1 ? B.tile : c.P("minecraft:stone_bricks"));
-    } else c.set(x, y, z, y === SY - 1 ? B.concrete : deep);
+  const M1 = maxF(T, 1), M2 = maxF(T, 2);
+  const deep = c.P("minecraft:deepslate"), bricks = c.P("minecraft:stone_bricks");
+  const portalWall = [bricks, bricks, bricks, c.P("minecraft:cracked_stone_bricks")];
+  const portalFloor = [c.P("minecraft:stone_bricks"), c.P("minecraft:mossy_stone_bricks")];
+  for (let z = Math.max(z0, zr1); z <= Math.min(z1, zr2); z++) for (let x = 0; x < W; x++) {
+    const k = (z - z0) * W + x, t = T[k], m1 = M1[k], m2 = M2[k];
+    if (m2 < 0) continue; // solid mountain: untouched
+    const portal = z >= OZ + 2;
+    for (let y = SY - 1; y <= m2 + 2 && y < H; y++) {
+      if (t >= 0 && y >= WALK && y <= t) { c.set(x, y, z, B.air); continue; }
+      if (t >= 0 && y === SY) {
+        const inHall = z >= RZ1 && z < OZ && Math.abs(x - CX) <= HALF;
+        if (portal) c.set(x, y, z, portalFloor[(x * 7 + z * 3) % 5 ? 0 : 1]);
+        else if (inHall) c.set(x, y, z, Math.abs(x - CX) > PAVED ? shoulder(c, x, z) : asphalt(c, x, z));
+        else c.set(x, y, z, B.smooth);
+        continue;
+      }
+      if (m1 >= 0 && y >= WALK - 1 && y <= m1 + 1) {
+        if (portal) c.set(x, y, z, portalWall[(x + y) % 4]);
+        else c.set(x, y, z, y <= WALK + 1 ? B.tile : bricks);
+      } else c.set(x, y, z, y === SY - 1 ? B.concrete : deep);
+    }
   }
 
   // ---- 2) runway markings (fighter runway style, takeoff toward the mountain door)

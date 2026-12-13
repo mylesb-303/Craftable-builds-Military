@@ -28,13 +28,13 @@ export const STRUCTURES = {
     {
       id: "mountain_fighter_base", name: "Hidden Mountain Fighter Base",
       description: "One build, dug into a mountain: 4 fighter bays around a turntable hub, control room, ready room and armoury; a RUNWAY DOOR into a 160-block enclosed fighter runway whose roof rises toward the MOUNTAIN DOOR in the cliff face (rock-camouflaged outside). Open both doors to fly: levers at each door and in the control room, or Tablet → Base Blast Doors (Open / Close / Launch cycle that closes behind you). Place it with the cliff face at the far end.",
-      size: BASE_SIZES.mountain_fighter_base, foundationDepth: 2, placementMode: "excavation", options: "designator",
+      size: BASE_SIZES.mountain_fighter_base, foundationDepth: 2, placementMode: "excavation", options: "designator", sectionLen: 32,
       envelope: BASE_ENVELOPES.mountain_fighter_base
     },
     {
       id: "mountain_fighter_base_long", name: "Hidden Mountain Fighter Base (Long Runway)",
       description: "The same hidden base with a 240-block enclosed runway for heavier fighters or longer take-off rolls.",
-      size: BASE_SIZES.mountain_fighter_base_long, foundationDepth: 2, placementMode: "excavation", options: "designator",
+      size: BASE_SIZES.mountain_fighter_base_long, foundationDepth: 2, placementMode: "excavation", options: "designator", sectionLen: 32,
       envelope: BASE_ENVELOPES.mountain_fighter_base_long
     }
   ],
