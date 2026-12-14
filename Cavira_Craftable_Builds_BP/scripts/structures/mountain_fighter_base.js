@@ -10,8 +10,8 @@ import { buildDoorShut } from "../door_geometry.js";
 //
 //   [control | ready room | armoury]
 //   [B1][B2]  (turntable)  [B3][B4]     back hangars (barrel vaults) round a domed hub
-//        glass VIEWING BRIDGE           spans the tall vault where the hub meets the runway
-//   ===== arched runway tunnel =====    31 wide, 16 high, ribbed like a hardened shelter
+//        glass VIEWING BRIDGE           fully glazed, spans the tunnel; ladder column each side
+//   ===== arched runway tunnel =====    31 wide, 16 high all the way, ribbed like a hardened shelter
 //   A1-A4 | runway | A5-A8              cross-vaulted side hangars on both sides
 //        MOUNTAIN DOOR                  arched door that sinks into a pit under the floor
 //        rock portal                    rough rock recess, no lights or paint outside
@@ -27,7 +27,6 @@ const W = 105;
 const HZ = 37, R = 24;    // hub centre and radius
 const HALL_A = 15.5;      // runway tunnel half-width (31 wide inside)
 const PAVED = 13;         // paved runway half-width (27); shoulders out to ±15
-const VAULT = { a: 18.5, h: 22, z1: HZ, z2: 78, blend: 8 }; // tall vault over the bridge
 const PORTAL = { a: 17.5, h: 18 };
 const BAY_H = 12;         // bay vault height at the centre
 const BACK_BAYS = [       // [x1, x2, centre z, label] — vault across z, 23 wide
@@ -39,7 +38,7 @@ const ROOMS = [
   { x1: 61, x2: 68, door: 64, type: "armoury" }
 ];
 const ROOM_Z1 = 3, ROOM_Z2 = 10, ROOM_TOP = WALK + 4;
-const BD = WALK + 11;     // bridge deck: 11 rows clear underneath for taxiing jets
+const BD = WALK + 8;      // bridge deck: 8 rows clear underneath for taxiing jets
 const BZ1 = 62, BZ2 = 67; // bridge rows, BZ2 is the glass front
 const RZ1 = 68;           // runway starts in front of the bridge
 const SIDE_Z0 = 92;       // first A hangar starts here
@@ -60,7 +59,7 @@ const hallRows = (dx) => arch(dx, HALL_A, DOOR_H);
 export function baseLayout(rl) {
   const OZ = RZ1 + rl;               // door layers OZ (inside) and OZ + 1 (rock face outside)
   const D = OZ + 6;                  // 4-row rock portal in front of the door
-  const size = { x: W, y: WALK + VAULT.h + 3, z: D };
+  const size = { x: W, y: WALK + PORTAL.h + 3, z: D };
   // side hangars on both sides of the runway: A1-A4 west, A5-A8 east
   const sideBays = [0, 1, 2, 3].flatMap((i) => [
     [6, CX - 6, SIDE_Z0 + 11 + i * 26, `A${i + 1}`],
@@ -74,13 +73,13 @@ export function baseLayout(rl) {
       { x: CX - 13, y: SY, z: OZ - 4 },     // inside the tunnel
       { x: CX - 15, y: SY, z: D - 2 },      // outside, at the side of the rock portal
       { x: 42, y: WALK, z: 6 },             // control room
-      { x: CX, y: BD + 1, z: BZ1 + 1 }      // viewing bridge
+      { x: CX, y: BD, z: BZ1 + 1 }          // viewing bridge (lamp set into the glass floor)
     ],
     zone: [OZ - 14, D - 1]
   }];
   const envelope = [
     { x1: CX - 10, x2: CX + 10, y1: WALK, y2: WALK + 10, z1: RZ1 + 12, z2: OZ - 1 },
-    { x1: CX - 10, x2: CX + 10, y1: WALK, y2: WALK + 8, z1: HZ + 11, z2: RZ1 + 11 },
+    { x1: CX - 10, x2: CX + 10, y1: WALK, y2: BD - 1, z1: HZ + 11, z2: RZ1 + 11 },
     ...BACK_BAYS.map(([x1, x2, bc]) => ({ x1: x1 + 3, x2: x2 - 3, y1: WALK, y2: WALK + 6, z1: bc - 9, z2: bc + 9 })),
     ...sideBays.map(([x1, x2, bc]) => (x1 < CX
       ? { x1: x1 + 3, x2, y1: WALK, y2: WALK + 6, z1: bc - 9, z2: bc + 9 }
@@ -97,15 +96,9 @@ export const BASE_FOUNDATION = WALK;
 const hubRows = (d) => arch(d, R, DOOR_H);
 const bayRows = (dz) => arch(dz, 11, BAY_H);
 
-/** Tunnel cross-section (half-width, height) at row z. */
+/** Tunnel cross-section (half-width, height) at row z: one height all the way, bigger rock portal. */
 function tunnelProfile(L, z) {
-  if (z >= L.OZ + 2) return PORTAL;
-  if (z >= VAULT.z1 && z <= VAULT.z2) return VAULT;
-  if (z > VAULT.z2 && z <= VAULT.z2 + VAULT.blend) {
-    const t = (z - VAULT.z2) / VAULT.blend;
-    return { a: VAULT.a + (HALL_A - VAULT.a) * t, h: Math.round(VAULT.h + (DOOR_H - VAULT.h) * t) };
-  }
-  return { a: HALL_A, h: DOOR_H };
+  return z >= L.OZ + 2 ? PORTAL : { a: HALL_A, h: DOOR_H };
 }
 
 /**
@@ -235,7 +228,7 @@ export function buildMountainFighterBase(id, dimension, origin, rotation, varian
   });
 
   // ---- 4) tunnel lighting: apex and haunch lights between the ribs -----------------
-  for (let z = RZ1 + 4; z < OZ - 2; z += 8) if (z > VAULT.z2 + VAULT.blend) for (const dx of [-9, 0, 9]) c.set(CX + dx, WALK + hallRows(dx), z, warm);
+  for (let z = RZ1 + 4; z < OZ - 2; z += 8) for (const dx of [-9, 0, 9]) c.set(CX + dx, WALK + hallRows(dx), z, warm);
 
   // ---- 5) hangars --------------------------------------------------------------
   const line = (ax, az, bx, bz, skipHub = true) => {
@@ -313,28 +306,26 @@ export function buildMountainFighterBase(id, dimension, origin, rotation, varian
     c.set(x, WALK + rowsAt(L, x, z), z, B.sea);
   }
 
-  // ---- 6) glass viewing bridge across the tall vault ------------------------------
+  // ---- 6) fully glazed viewing bridge across the tunnel -----------------------------
+  // Glass floor, glass ends and glass roof (where the arch is higher than the roof);
+  // jets taxi underneath. Reached by a 1-wide ladder column at each side.
   const glass = c.P("minecraft:glass");
-  for (let x = CX - 18; x <= CX + 18; x++) {
-    const top = WALK + arch(x - CX, VAULT.a, VAULT.h) - 1;
+  for (let x = CX - 15; x <= CX + 15; x++) {
+    const top = WALK + hallRows(x - CX) - 1;
     if (top <= BD) continue;
-    for (let z = BZ1; z <= BZ2; z++) c.set(x, BD, z, z >= BZ2 - 1 ? glass : (x % 6 === 4 && z === BZ1 + 2) ? B.sea : B.andesite);
-    const gap = Math.abs(Math.abs(x - CX) - 12.5) < 1;
-    for (let y = BD + 1; y <= top; y++) if (!(gap && y <= BD + 3)) c.set(x, y, BZ2, glass);
+    const roof = Math.min(BD + 4, top);
+    for (let z = BZ1; z <= BZ2; z++) {
+      c.set(x, BD, z, glass);
+      if (roof === BD + 4) c.set(x, roof, z, glass);
+    }
+    for (let y = BD + 1; y <= Math.min(top, BD + 3); y++) { c.set(x, y, BZ1, glass); c.set(x, y, BZ2, glass); }
   }
-  for (let x = CX - 10; x <= CX + 10; x += 3) {
-    if (Math.abs(x - CX) < 2) continue; // door console
-    c.set(x, BD + 1, BZ2 - 2, B.blackstone); c.set(x, BD + 2, BZ2 - 2, B.daylight);
-    c.chair(x, BD + 1, BZ2 - 3, "south");
+  c.set(CX, WALK + hallRows(0), BZ1 + 3, warm);
+  for (const [px, lx, face] of [[CX - 12, CX - 11, "east"], [CX + 12, CX + 11, "west"]]) {
+    const z = BZ1 + 3;
+    c.fill(px, WALK, z, px, BD - 1, z, B.blackstone);            // the 1-block column
+    for (let y = WALK; y <= BD; y++) c.set(lx, y, z, c.ladder(face)); // climbs through a hole in the glass floor
   }
-  for (const x of [CX - 8, CX, CX + 8]) c.set(x, WALK + arch(x - CX, VAULT.a, VAULT.h), BZ1 + 2, warm);
-  // 2-wide stairs up each side from the tunnel floor to the bridge
-  for (const sx of [CX - 13, CX + 12]) for (let i = 0; i <= 11; i++) for (const x of [sx, sx + 1]) {
-    const z = BZ2 + 1 + (11 - i);
-    c.set(x, WALK + i, z, c.stairs("minecraft:polished_deepslate_stairs", "north"));
-    if (i > 0) c.fill(x, WALK, z, x, WALK + i - 1, z, B.tile);
-  }
-  for (let i = 1; i <= 11; i++) { const z = BZ2 + 1 + (11 - i); c.set(CX - 11, WALK + i + 1, z, B.rail); c.set(CX + 11, WALK + i + 1, z, B.rail); }
 
   // ---- 7) mountain door (built shut), hazard arch inside, red lights, controls -----
   buildDoorShut(c, door);
@@ -346,7 +337,6 @@ export function buildMountainFighterBase(id, dimension, origin, rotation, varian
     c.set(s.x, s.y + 1, s.z, lever);
     if (s.y === SY) c.set(s.x, SY - 1, s.z, B.concrete);
   }
-  c.set(CX, BD + 1, BZ1, c.P("minecraft:lime_concrete"));
   // rough rock lip hanging inside the portal arch, so its edge reads as natural rock
   for (let x = CX - 17; x <= CX + 17; x++) for (const z of [D - 1, D - 2]) {
     const top = WALK + arch(x - CX, PORTAL.a, PORTAL.h) - 1;
