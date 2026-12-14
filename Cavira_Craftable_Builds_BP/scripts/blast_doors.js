@@ -1,6 +1,6 @@
 import { world, system, BlockPermutation } from "@minecraft/server";
 import { toWorldLocation } from "./placement.js";
-import { doorCell, doorSpan, doorSteps } from "./door_geometry.js";
+import { doorCell, doorSpan, doorSteps, doorBox, doorRows } from "./door_geometry.js";
 import { BLAST_DOOR, MOUNTAIN_SIZES } from "./structures/mountain_base.js";
 import { BASE_DOORS, BASE_SIZES } from "./structures/mountain_fighter_base.js";
 
@@ -15,7 +15,8 @@ import { BASE_DOORS, BASE_SIZES } from "./structures/mountain_fighter_base.js";
 //     (or after 60 s if nothing comes through)
 // Leaves slide sideways into pockets in the rock, one block every STEP_TICKS,
 // and never close on anything standing in the doorway or overwrite player
-// blocks. Script-moved: a 37×20 door is far beyond what pistons can move
+// blocks. Lift doors sink into a pit under the floor instead of sliding
+// sideways. Script-moved: doors this size are far beyond what pistons can move
 // reliably on Bedrock. Records persist in a world dynamic property and drop
 // out once all of a build's control lamps are gone (undone or demolished).
 // ---------------------------------------------------------------------------
@@ -43,10 +44,14 @@ const perm = (id) => {
   return p;
 };
 
+const GEOMETRY = { mountain_fighter_base: 3, mountain_fighter_base_long: 3 }; // bump when a build's door layout changes
+
 function normalise(r) {
   r.type ??= "mountain_fighter_hangar"; // v1.13.0 records
   const T = TYPES[r.type];
   if (!T) return false;
+  if ((GEOMETRY[r.type] ?? 1) !== (r.v ?? 1)) return false; // built with an older door layout: leave it alone
+  r.v = GEOMETRY[r.type] ?? 1;
   const old = r.doors ?? [{ k: r.k ?? 0 }];
   r.doors = T.doors.map((d, i) => ({ k: Math.max(0, Math.min(doorSteps(d), old[i]?.k | 0)), manual: !!old[i]?.manual, cycle: 0, seen: false, clear: 0, wait: 0 }));
   delete r.k;
@@ -64,8 +69,8 @@ function load() {
 
 function save() {
   try {
-    world.setDynamicProperty(PROP, JSON.stringify(records.map(({ type, dim, origin, rotation, doors }) => ({
-      type, dim, origin, rotation, doors: doors.map(({ k, manual }) => ({ k, manual }))
+    world.setDynamicProperty(PROP, JSON.stringify(records.map(({ type, v, dim, origin, rotation, doors }) => ({
+      type, v, dim, origin, rotation, doors: doors.map(({ k, manual }) => ({ k, manual }))
     }))));
   } catch {
     // too large or unavailable: doors still work this session
@@ -78,7 +83,7 @@ const W = (r, x, y, z) => toWorldLocation(r.origin, { x, y, z }, TYPES[r.type].s
 export function registerBlastDoor(structureId, dimension, origin, rotation) {
   if (!TYPES[structureId]) return;
   records = records.filter((r) => !(r.dim === dimension.id && r.origin.x === origin.x && r.origin.y === origin.y && r.origin.z === origin.z));
-  const r = { type: structureId, dim: dimension.id, origin, rotation };
+  const r = { type: structureId, dim: dimension.id, origin, rotation, v: GEOMETRY[structureId] ?? 1 };
   normalise(r);
   records.push(r);
   while (records.length > MAX) records.shift();
@@ -115,7 +120,8 @@ function entitiesIn(dimension, r, x1, y1, z1, x2, y2, z2) {
 /** Moves door `d` from step `from` to the adjacent step `to`, writing only changed cells. */
 function move(dimension, r, d, from, to) {
   const [a, b] = doorSpan(d);
-  for (let li = 0; li < 2; li++) for (let y = d.y1; y <= d.y2; y++) for (let x = a; x <= b; x++) {
+  const [ya, yb] = doorRows(d);
+  for (let li = 0; li < 2; li++) for (let y = ya; y <= yb; y++) for (let x = a; x <= b; x++) {
     const want = doorCell(d, x, y, li, to);
     const prev = doorCell(d, x, y, li, from);
     if (want === prev) continue;
@@ -135,7 +141,8 @@ function move(dimension, r, d, from, to) {
 
 function sound(dimension, r, d, id) {
   try {
-    dimension.playSound(id, W(r, (d.west.x1 + d.east.x2) >> 1, d.y1 + 3, d.z[0]), { volume: 2, pitch: 0.6 });
+    const bx = doorBox(d);
+    dimension.playSound(id, W(r, (bx.x1 + bx.x2) >> 1, bx.y1 + 3, d.z[0]), { volume: 2, pitch: 0.6 });
   } catch {
     // cosmetic
   }
@@ -147,7 +154,8 @@ function stepDoor(dimension, r, d, s) {
   if (states.every((x) => x === "gone")) return "gone";
   // launch cycle: wait for something to pass through, then close once the doorway is clear
   if (s.cycle > 0) {
-    const busy = entitiesIn(dimension, r, d.west.x1, d.y1, d.zone[0], d.east.x2, d.y2, d.zone[1]);
+    const bx = doorBox(d);
+    const busy = entitiesIn(dimension, r, bx.x1, bx.y1, d.zone[0], bx.x2, bx.y2, d.zone[1]);
     if (busy) { s.seen = true; s.clear = 0; s.cycle = Math.max(s.cycle, CLEAR_TICKS * 2); }
     else if (s.seen && (s.clear += 4) >= CLEAR_TICKS) s.cycle = 0;
     if (s.cycle > 0) s.cycle = Math.max(0, s.cycle - 4);
@@ -156,7 +164,8 @@ function stepDoor(dimension, r, d, s) {
   const target = states.includes("on") || s.manual || s.cycle > 0 ? steps : 0;
   if (target === s.k) return "idle";
   const next = s.k + (target > s.k ? 1 : -1);
-  if (next < s.k && entitiesIn(dimension, r, d.west.x1, d.y1, d.z[0], d.east.x2, d.y2, d.z[1])) { s.wait = 10; return "moving"; }
+  const box = doorBox(d);
+  if (next < s.k && entitiesIn(dimension, r, box.x1, box.y1, d.z[0], box.x2, box.y2, d.z[1])) { s.wait = 10; return "moving"; }
   if (!move(dimension, r, d, s.k, next)) return "moving"; // part unloaded: retry later
   if (s.k === 0 || s.k === steps) sound(dimension, r, d, next > s.k ? "tile.piston.out" : "tile.piston.in");
   s.k = next;

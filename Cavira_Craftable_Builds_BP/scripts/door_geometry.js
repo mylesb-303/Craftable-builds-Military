@@ -25,8 +25,33 @@ function peaks(L, leaf, j, dy, h) {
   return LIGHT[n % LIGHT.length];
 }
 
-export const doorSteps = (d) => Math.max(d.west.x2 - d.west.x1 + 1, d.east.x2 - d.east.x1 + 1);
-export const doorSpan = (d) => [d.west.pocket[0], d.east.pocket[1]];
+// ---- lift doors (v1.13.3) --------------------------------------------------
+// { kind: "lift", name, camo, z: [innerZ, outerZ], x1, x2, y0, cols: [rows per x],
+//   sensors, zone }. Column x is `cols[x - x1]` blocks tall, standing on y0 when
+// shut (so the door can follow an arched opening). Opening lowers every column
+// into a pit under the floor until its top block sits flush with the floor
+// (y0 - 1), so a fully open door is driven over like the rest of the runway.
+const ROCK = ["minecraft:stone", "minecraft:andesite", "minecraft:tuff", "minecraft:cobblestone", "minecraft:stone", "minecraft:mossy_cobblestone", "minecraft:andesite", "minecraft:cobbled_deepslate"];
+const liftMax = (d) => Math.max(...d.cols);
+const liftRows = (d, x) => (x >= d.x1 && x <= d.x2 ? d.cols[x - d.x1] : 0);
+
+function liftBlock(d, x, rel, t, layer) {
+  if (layer === 1 && d.camo) return ROCK[mix(x * 3 + 1, rel) % ROCK.length]; // rock face, moves with the door
+  if (rel === t - 1) return x % 2 ? "minecraft:black_concrete" : "minecraft:yellow_concrete";
+  if (rel === 0 || x === d.x1 || x === d.x2) return "minecraft:polished_blackstone";
+  return rel % 4 === 1 ? "minecraft:polished_deepslate" : "minecraft:iron_block";
+}
+
+/** Bounding box of the door opening (where nothing may stand while it closes). */
+export function doorBox(d) {
+  if (d.kind === "lift") return { x1: d.x1, x2: d.x2, y1: d.y0, y2: d.y0 + liftMax(d) - 1 };
+  return { x1: d.west.x1, x2: d.east.x2, y1: d.y1, y2: d.y2 };
+}
+
+export const doorSteps = (d) => (d.kind === "lift" ? liftMax(d) : Math.max(d.west.x2 - d.west.x1 + 1, d.east.x2 - d.east.x1 + 1));
+export const doorSpan = (d) => (d.kind === "lift" ? [d.x1, d.x2] : [d.west.pocket[0], d.east.pocket[1]]);
+/** y range the controller scans (lift doors: pit bottom to opening top). */
+export const doorRows = (d) => (d.kind === "lift" ? [d.y0 - liftMax(d), d.y0 + liftMax(d) - 1] : [d.y1, d.y2]);
 
 /**
  * Block id of leaf column `j` (0 = west end) at local `y` on `layer`
@@ -48,6 +73,13 @@ export function doorLeafBlock(d, leaf, j, y, layer) {
 
 /** Block id (or "air") at local x, y on `layer` when the door is at opening step k (0 = shut). */
 export function doorCell(d, x, y, layer, k) {
+  if (d.kind === "lift") {
+    const t = liftRows(d, x);
+    if (!t) return "air";
+    const o = Math.min(k, t);
+    const rel = y - (d.y0 - o);
+    return rel < 0 || rel >= t ? "air" : liftBlock(d, x, rel, t, layer);
+  }
   const W = d.west, E = d.east;
   const kw = Math.min(k, W.x2 - W.x1 + 1), ke = Math.min(k, E.x2 - E.x1 + 1);
   const jw = x - W.x1 + kw;
@@ -64,6 +96,13 @@ export function inDoorSlot(d, x, y, z) {
 
 /** Writes a door shut through a kit context. */
 export function buildDoorShut(c, d) {
+  if (d.kind === "lift") {
+    for (let x = d.x1; x <= d.x2; x++) for (let li = 0; li < 2; li++) {
+      const t = liftRows(d, x);
+      for (let rel = 0; rel < t; rel++) c.set(x, d.y0 + rel, d.z[li], c.P(liftBlock(d, x, rel, t, li)));
+    }
+    return;
+  }
   const [a, b] = doorSpan(d);
   for (let y = d.y1; y <= d.y2; y++) for (let li = 0; li < 2; li++) for (let x = a; x <= b; x++) {
     const id = doorCell(d, x, y, li, 0);

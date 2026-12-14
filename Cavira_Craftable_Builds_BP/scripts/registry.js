@@ -3,7 +3,7 @@ import { AIRFIELD_SIZES, AIRFIELD_SNAP } from "./structures/airfield.js";
 import { FULL_RUNWAY_SIZES, FULL_RUNWAY_SNAP } from "./structures/full_runways.js";
 import { CORE_SIZES } from "./structures/core_v2.js";
 import { MAP_ROOM_SIZE } from "./structures/map_room.js";
-import { BASE_SIZES, BASE_ENVELOPES } from "./structures/mountain_fighter_base.js";
+import { BASE_SIZES, BASE_ENVELOPES, BASE_FOUNDATION } from "./structures/mountain_fighter_base.js";
 import { EXTRA_SIZES, EXTRA_SNAP, EXTRA_ENVELOPES } from "./structures/airfield_extra.js";
 import { APRON_SIZES, APRON_SNAP, HELIPORT_QUAD_SIZE } from "./structures/aprons.js";
 import { ARMY_SIZES, HEAVY_HANGAR_ENVELOPE, PERIMETER_SNAP } from "./structures/army_v2.js";
@@ -27,14 +27,14 @@ export const STRUCTURES = {
   mountain: [
     {
       id: "mountain_fighter_base", name: "Hidden Mountain Fighter Base",
-      description: "One build, dug into a mountain: 4 fighter bays around a turntable hub, control room, ready room and armoury; a RUNWAY DOOR into a 160-block enclosed fighter runway whose roof rises toward the MOUNTAIN DOOR in the cliff face (rock-camouflaged outside). Open both doors to fly: levers at each door and in the control room, or Tablet → Base Blast Doors (Open / Close / Launch cycle that closes behind you). Place it with the cliff face at the far end.",
-      size: BASE_SIZES.mountain_fighter_base, foundationDepth: 2, placementMode: "excavation", options: "designator", sectionLen: 32,
+      description: "One rounded build dug into a mountain, shaped like the hardened shelter so it is easy to cover: 4 back hangars round a domed turntable hub, a glass viewing bridge jets taxi under, a 160-block arched runway tunnel with 8 side hangars (A1-A4 and A5-A8, both sides), and an arched MOUNTAIN DOOR that sinks into the ground behind a rough rock portal. Open it with the levers (inside, outside, control room, bridge) or Tablet → Base Blast Doors (Open / Close / Launch cycle). Place it with the cliff face at the far end.",
+      size: BASE_SIZES.mountain_fighter_base, foundationDepth: BASE_FOUNDATION, placementMode: "excavation", options: "designator", sectionLen: 32,
       envelope: BASE_ENVELOPES.mountain_fighter_base
     },
     {
       id: "mountain_fighter_base_long", name: "Hidden Mountain Fighter Base (Long Runway)",
-      description: "The same hidden base with a 240-block enclosed runway for heavier fighters or longer take-off rolls.",
-      size: BASE_SIZES.mountain_fighter_base_long, foundationDepth: 2, placementMode: "excavation", options: "designator", sectionLen: 32,
+      description: "The same rounded hidden base with a 240-block runway tunnel for longer take-off rolls.",
+      size: BASE_SIZES.mountain_fighter_base_long, foundationDepth: BASE_FOUNDATION, placementMode: "excavation", options: "designator", sectionLen: 32,
       envelope: BASE_ENVELOPES.mountain_fighter_base_long
     }
   ],
