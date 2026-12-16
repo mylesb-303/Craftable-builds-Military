@@ -42,13 +42,34 @@ function liftBlock(d, x, rel, t, layer) {
   return rel % 4 === 1 ? "minecraft:polished_deepslate" : "minecraft:iron_block";
 }
 
+// ---- aircraft lift platforms (v1.14) -----------------------------------------
+// { kind: "platform", name, x1, x2, z1, z2, yTop, yBot, sensors }. Step k puts the
+// platform at y = yTop - k (k = 0: up, flush with the upper floor; k = steps:
+// down, flush with the lower floor). Iron-bar guard rails stand round the open
+// shaft at each level whenever the platform is not there (upper rails at yTop + 1,
+// lower rails at yBot + 1, one block outside the platform).
+export function platformBlock(d, x, z) {
+  const edge = x === d.x1 || x === d.x2 || z === d.z1 || z === d.z2;
+  if (edge) return (x + z) % 2 ? "minecraft:black_concrete" : "minecraft:yellow_concrete";
+  if ((x - d.x1) % 6 === 0 || (z - d.z1) % 6 === 0) return "minecraft:polished_blackstone";
+  return "minecraft:iron_block";
+}
+/** Iron-bar ring cells round a platform. */
+export function platformRing(d) {
+  const out = [];
+  for (let x = d.x1 - 1; x <= d.x2 + 1; x++) out.push([x, d.z1 - 1], [x, d.z2 + 1]);
+  for (let z = d.z1; z <= d.z2; z++) out.push([d.x1 - 1, z], [d.x2 + 1, z]);
+  return out;
+}
+
 /** Bounding box of the door opening (where nothing may stand while it closes). */
 export function doorBox(d) {
+  if (d.kind === "platform") return { x1: d.x1, x2: d.x2, y1: d.yBot + 1, y2: d.yTop + 16 };
   if (d.kind === "lift") return { x1: d.x1, x2: d.x2, y1: d.y0, y2: d.y0 + liftMax(d) - 1 };
   return { x1: d.west.x1, x2: d.east.x2, y1: d.y1, y2: d.y2 };
 }
 
-export const doorSteps = (d) => (d.kind === "lift" ? liftMax(d) : Math.max(d.west.x2 - d.west.x1 + 1, d.east.x2 - d.east.x1 + 1));
+export const doorSteps = (d) => (d.kind === "platform" ? d.yTop - d.yBot : d.kind === "lift" ? liftMax(d) : Math.max(d.west.x2 - d.west.x1 + 1, d.east.x2 - d.east.x1 + 1));
 export const doorSpan = (d) => (d.kind === "lift" ? [d.x1, d.x2] : [d.west.pocket[0], d.east.pocket[1]]);
 /** y range the controller scans (lift doors: pit bottom to opening top). */
 export const doorRows = (d) => (d.kind === "lift" ? [d.y0 - liftMax(d), d.y0 + liftMax(d) - 1] : [d.y1, d.y2]);
@@ -96,6 +117,11 @@ export function inDoorSlot(d, x, y, z) {
 
 /** Writes a door shut through a kit context. */
 export function buildDoorShut(c, d) {
+  if (d.kind === "platform") {
+    for (let x = d.x1; x <= d.x2; x++) for (let z = d.z1; z <= d.z2; z++) c.set(x, d.yTop, z, c.P(platformBlock(d, x, z)));
+    for (const [x, z] of platformRing(d)) c.set(x, d.yBot + 1, z, c.P("minecraft:iron_bars"));
+    return;
+  }
   if (d.kind === "lift") {
     for (let x = d.x1; x <= d.x2; x++) for (let li = 0; li < 2; li++) {
       const t = liftRows(d, x);

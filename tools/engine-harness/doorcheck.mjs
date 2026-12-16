@@ -9,15 +9,18 @@ system.runInterval = (f) => { tick = f; return 1; };
 const { installBlastDoors, registerBlastDoor, nearbyDoorBuilds, commandDoor } = await import("./scripts/blast_doors.js");
 const { runBuilder } = await import("./scripts/main.js");
 const { BASE_DOORS, BASE_SIZES } = await import("./scripts/structures/mountain_fighter_base.js");
-const { doorSpan, doorSteps, doorRows, doorBox } = await import("./scripts/door_geometry.js");
+const { doorSpan, doorSteps, doorRows, doorBox, platformRing } = await import("./scripts/door_geometry.js");
 const { toWorldLocation } = await import("./scripts/placement.js");
 installBlastDoors();
-const ID = "mountain_fighter_base";
-const SIZE = BASE_SIZES[ID];
+const { BUNKER_DOORS, BUNKER_SIZES } = await import("./scripts/structures/bunkers_v2.js");
+const BUILDS = [
+  { ID: "mountain_fighter_base", SIZE: BASE_SIZES.mountain_fighter_base, DOORS: BASE_DOORS.mountain_fighter_base, at: [52, 4, 100] },
+  ...Object.keys(BUNKER_DOORS).map((ID) => ({ ID, SIZE: BUNKER_SIZES[ID], DOORS: BUNKER_DOORS[ID], at: [BUNKER_DOORS[ID][0].x1, 60, BUNKER_DOORS[ID][0].z[0] - 6] }))
+];
 let bad = 0;
 const check = (label, cond) => { if (!cond) { bad++; console.log("FAIL " + label); } };
 const lit = BlockPermutation.resolve("minecraft:lit_redstone_lamp"), unlit = BlockPermutation.resolve("minecraft:redstone_lamp");
-for (const rot of ["south", "west", "north", "east"]) {
+for (const { ID, SIZE, DOORS, at } of BUILDS) for (const rot of ["south", "west", "north", "east"]) {
   const dim = new MockDimension();
   globalThis.__dim = dim;
   let entities = [];
@@ -30,9 +33,47 @@ for (const rot of ["south", "west", "north", "east"]) {
   const L = (x, y, z) => toWorldLocation(o, { x, y, z }, SIZE, rot);
   const id = (x, y, z) => dim.getBlock(L(x, y, z)).typeId;
   const run = (n) => { for (let i = 0; i < n; i++) tick(); };
-  const player = { location: L(52, 4, 100), dimension: dim };
-  BASE_DOORS[ID].forEach((d, di) => {
-    const tag = `${rot} ${d.name}`;
+  const player = { location: L(...at), dimension: dim };
+  DOORS.forEach((d, di) => {
+    const tag = `${ID} ${rot} ${d.name}`;
+    if (d.kind === "platform") {
+      // aircraft lift: buttons toggle it, it carries passengers, rails guard the open shaft
+      const steps = doorSteps(d);
+      const plat = (y) => { for (let x = d.x1; x <= d.x2; x++) for (let z = d.z1; z <= d.z2; z++) if (/air$/.test(id(x, y, z))) return false; return true; };
+      const ring = (y) => platformRing(d).every(([x, z]) => id(x, y, z) === "minecraft:iron_bars");
+      const ringOff = (y) => platformRing(d).every(([x, z]) => id(x, y, z) !== "minecraft:iron_bars");
+      check(`${tag}: built at the top, shaft open below`, plat(d.yTop) && id(d.x1 + 3, d.yBot, d.z1 + 3) === "minecraft:air");
+      check(`${tag}: lower rails up, upper rails down`, ring(d.yBot + 1) && ringOff(d.yTop + 1));
+      for (const s of d.sensors) check(`${tag}: lamp + button at ${s.x},${s.z}`, /redstone_lamp/.test(id(s.x, s.y, s.z)) && id(s.x, s.y + 1, s.z) === "minecraft:stone_button");
+      run(20);
+      check(`${tag}: stays up`, plat(d.yTop));
+      const jetStart = L(d.x1 + 6, d.yTop + 1, d.z1 + 6);
+      const jet = { typeId: "cavira:f22", location: { ...jetStart }, teleport(l) { this.location = l; }, getComponent: () => undefined };
+      const pilot = { typeId: "minecraft:player", location: { ...jetStart }, teleport() { this.moved = true; }, getComponent: (n) => (n === "minecraft:riding" ? {} : undefined) };
+      entities = [jet, pilot];
+      const press = (si) => { const s = d.sensors[si]; dim.getBlock(L(s.x, s.y, s.z)).setPermutation(lit); run(8); dim.getBlock(L(s.x, s.y, s.z)).setPermutation(unlit); };
+      const w0 = dim.writes;
+      press(0); run(steps * 4 + 20);
+      const per = (dim.writes - w0) / steps;
+      check(`${tag}: button at the top sends it down`, plat(d.yBot) && !plat(d.yTop));
+      check(`${tag}: jet rode down ${jetStart.y - jet.location.y} rows`, Math.round(jetStart.y - jet.location.y) === steps);
+      check(`${tag}: the pilot (riding) is not teleported separately`, !pilot.moved);
+      check(`${tag}: upper rails up, lower rails down`, ring(d.yTop + 1) && ringOff(d.yBot + 1));
+      check(`${tag}: ${per.toFixed(0)} writes per row`, per < 1400);
+      check(`${tag}: tablet shows it down`, nearbyDoorBuilds(player)[0].doors[di].state === "down");
+      press(1); run(steps * 4 + 20);
+      check(`${tag}: button at the bottom brings it back up`, plat(d.yTop) && !plat(d.yBot));
+      check(`${tag}: jet rode back up`, Math.round(jet.location.y) === Math.round(jetStart.y));
+      const rec = nearbyDoorBuilds(player)[0];
+      commandDoor(rec.record, di, "open"); run(steps * 4 + 20);
+      check(`${tag}: tablet lowers it`, plat(d.yBot));
+      globalThis.__worldLoad(); run(20);
+      check(`${tag}: stays down after reload`, plat(d.yBot));
+      commandDoor(nearbyDoorBuilds(player)[0].record, di, "close"); run(steps * 4 + 20);
+      check(`${tag}: tablet raises it`, plat(d.yTop) && ring(d.yBot + 1));
+      entities = [];
+      return;
+    }
     const [ya, yb] = doorRows(d), bx = doorBox(d);
     const inRange = (x, y) => d.kind !== "lift" || (y >= d.y0 - d.cols[x - d.x1] && y < d.y0 + d.cols[x - d.x1]);
     const state = () => { const out = []; const [a, b] = doorSpan(d); for (const z of d.z) for (let y = ya; y <= yb; y++) for (let x = a; x <= b; x++) if (inRange(x, y)) out.push(id(x, y, z)); return out.join("|"); };
@@ -68,7 +109,7 @@ for (const rot of ["south", "west", "north", "east"]) {
     check(`${tag}: closes back to the built door`, state() === built);
     // tablet: open / close
     const rec = nearbyDoorBuilds(player)[0];
-    check(`${tag}: tablet finds the base`, rec && rec.doors.length === BASE_DOORS[ID].length);
+    check(`${tag}: tablet finds the build`, rec && rec.doors.length === DOORS.length);
     commandDoor(rec.record, di, "open"); run(steps * 3 + 10);
     check(`${tag}: tablet open`, clear() && nearbyDoorBuilds(player)[0].doors[di].state === "open");
     globalThis.__worldLoad(); // reload keeps the tablet-open state
@@ -89,10 +130,10 @@ for (const rot of ["south", "west", "north", "east"]) {
     commandDoor(rec2.record, di, "cycle"); run(1300 + steps * 3 + 20);
     check(`${tag}: idle cycle times out`, state() === built);
   });
-  for (const d of BASE_DOORS[ID]) for (const s of d.sensors) dim.getBlock(L(s.x, s.y, s.z)).setPermutation(BlockPermutation.resolve("minecraft:stone"));
+  for (const d of DOORS) for (const s of d.sensors) dim.getBlock(L(s.x, s.y, s.z)).setPermutation(BlockPermutation.resolve("minecraft:stone"));
   run(10);
   check(`${rot}: record removed when the base is gone`, JSON.parse(world.getDynamicProperty("cavira:blast_doors")).length === 0);
-  console.log(`${rot}: done`);
+  console.log(`${ID} ${rot}: done`);
 }
 // v1.13.0 record (no type, single k) still loads as the mountain hangar
 world._props.set("cavira:blast_doors", JSON.stringify([{ dim: "minecraft:overworld", origin: { x: 0, y: 70, z: 0 }, rotation: "south", k: 5 }]));
@@ -103,4 +144,4 @@ check("v1.13.0 record migrates", legacy.length === 1 && legacy[0].name === "Moun
 world._props.set("cavira:blast_doors", JSON.stringify([{ type: "mountain_fighter_base", dim: "minecraft:overworld", origin: { x: 0, y: 70, z: 0 }, rotation: "south", doors: [{ k: 0 }, { k: 0 }] }]));
 globalThis.__worldLoad();
 check("v1.13.1/2 base record (old door layout) is left alone", nearbyDoorBuilds({ location: { x: 0, y: 70, z: 0 }, dimension: globalThis.__dim }).length === 0);
-console.log(bad ? `DOOR FAIL ${bad}` : "DOOR PASS (base lift door × 4 rotations + legacy records)");
+console.log(bad ? `DOOR FAIL ${bad}` : "DOOR PASS (mountain base door + aircraft lift, 4 bunker doors; 4 rotations each; legacy records)");

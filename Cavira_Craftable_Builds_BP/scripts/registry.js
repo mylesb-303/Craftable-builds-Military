@@ -4,6 +4,7 @@ import { FULL_RUNWAY_SIZES, FULL_RUNWAY_SNAP } from "./structures/full_runways.j
 import { CORE_SIZES } from "./structures/core_v2.js";
 import { MAP_ROOM_SIZE } from "./structures/map_room.js";
 import { BASE_SIZES, BASE_ENVELOPES, BASE_FOUNDATION } from "./structures/mountain_fighter_base.js";
+import { BUNKER_SIZES, BUNKER_FOUNDATION } from "./structures/bunkers_v2.js";
 import { EXTRA_SIZES, EXTRA_SNAP, EXTRA_ENVELOPES } from "./structures/airfield_extra.js";
 import { APRON_SIZES, APRON_SNAP, HELIPORT_QUAD_SIZE } from "./structures/aprons.js";
 import { ARMY_SIZES, HEAVY_HANGAR_ENVELOPE, PERIMETER_SNAP } from "./structures/army_v2.js";
@@ -20,20 +21,43 @@ export const CATEGORIES = [
   { id: "navy", name: "Navy", icon: "§9⚓" },
   { id: "strategic", name: "Strategic / Joint", icon: "§6◆" },
   { id: "logistics", name: "Logistics & Support", icon: "§e▣" },
-  { id: "mountain", name: "Hidden Mountain Base", icon: "§8▲" }
+  { id: "mountain", name: "Hidden Mountain Base", icon: "§8▲" },
+  { id: "bunkers", name: "Deep Bunkers", icon: "§8■" }
 ];
 
 export const STRUCTURES = {
+  bunkers: [
+    {
+      id: "bunker_fire_team", name: "Fire Team Bunker",
+      description: "Small deep bunker: earth-covered blockhouse with firing slits and a blast door that rises out of the ground, a 2-wide stairwell 56 blocks down, then bunks, a generator room and a common room. Door: levers outside, inside and down in the bunker, or Tablet → Base Blast Doors.",
+      size: BUNKER_SIZES.bunker_fire_team, foundationDepth: BUNKER_FOUNDATION.bunker_fire_team, placementMode: "excavation"
+    },
+    {
+      id: "bunker_platoon", name: "Platoon Bunker",
+      description: "Medium deep bunker: blockhouse and blast door, stairwell 56 blocks down to a central corridor with a bunk room, mess, armoury and comms room.",
+      size: BUNKER_SIZES.bunker_platoon, foundationDepth: BUNKER_FOUNDATION.bunker_platoon, placementMode: "excavation"
+    },
+    {
+      id: "bunker_garrison", name: "Garrison Bunker (Two Levels)",
+      description: "Large two-level deep bunker: level 1 (56 down) armoury and mess; stairs to level 2 (72 down) with barracks, medical bay, generator room and stores, plus an escape ladder shaft to a hatch behind the blockhouse.",
+      size: BUNKER_SIZES.bunker_garrison, foundationDepth: BUNKER_FOUNDATION.bunker_garrison, placementMode: "excavation"
+    },
+    {
+      id: "bunker_command", name: "Command Centre Bunker",
+      description: "Deep command centre: level 1 (56 down) decontamination room and guard armoury; level 2 (72 down) big map room with an item-frame map table, operations room with consoles and a screen wall, commander's office, comms, bunks and generator, plus an escape ladder shaft.",
+      size: BUNKER_SIZES.bunker_command, foundationDepth: BUNKER_FOUNDATION.bunker_command, placementMode: "excavation"
+    }
+  ],
   mountain: [
     {
       id: "mountain_fighter_base", name: "Hidden Mountain Fighter Base",
-      description: "One rounded build dug into a mountain, shaped like the hardened shelter so it is easy to cover: 4 back hangars round a domed turntable hub, a glass viewing bridge jets taxi under, a 160-block arched runway tunnel with 8 side hangars (A1-A4 and A5-A8, both sides), and an arched MOUNTAIN DOOR that sinks into the ground behind a rough rock portal. Open it with the levers (inside, outside, control room, bridge) or Tablet → Base Blast Doors (Open / Close / Launch cycle). Place it with the cliff face at the far end.",
+      description: "Two-level base dug into a mountain. Runway level: arched 160-block runway tunnel with 8 side hangars (A1-A8), glass viewing bridge, a rock-camouflaged door that sinks into the ground, and a domed lift hall with a 25×25 AIRCRAFT LIFT. Hangar level, 24 blocks down: 6 hangars (B1-B6), command centre with a map table, operations room, briefing, mess, armoury and bunks, plus a stair tunnel. Door: levers. Lift: buttons at each level or Tablet → Base Blast Doors. Place it with the cliff face at the far end.",
       size: BASE_SIZES.mountain_fighter_base, foundationDepth: BASE_FOUNDATION, placementMode: "excavation", options: "designator", sectionLen: 32,
       envelope: BASE_ENVELOPES.mountain_fighter_base
     },
     {
       id: "mountain_fighter_base_long", name: "Hidden Mountain Fighter Base (Long Runway)",
-      description: "The same rounded hidden base with a 240-block runway tunnel for longer take-off rolls.",
+      description: "The same two-level hidden base with a 240-block runway tunnel for longer take-off rolls.",
       size: BASE_SIZES.mountain_fighter_base_long, foundationDepth: BASE_FOUNDATION, placementMode: "excavation", options: "designator", sectionLen: 32,
       envelope: BASE_ENVELOPES.mountain_fighter_base_long
     }

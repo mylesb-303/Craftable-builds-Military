@@ -21,6 +21,7 @@ import { compileHologramSource, modelHologram, startHologram } from "./hologram.
 import { installRunwayLights, registerRunwayLights } from "./runway_lights.js";
 import { installBlastDoors, registerBlastDoor, nearbyDoorBuilds, commandDoor } from "./blast_doors.js";
 import { buildMountainFighterBaseStd, buildMountainFighterBaseLong } from "./structures/mountain_fighter_base.js";
+import { buildBunker } from "./structures/bunkers_v2.js";
 import { buildMountainFighterHangar, buildHiddenFighterStrip, buildHiddenFighterStripTurnpad } from "./structures/mountain_base.js";
 import { scanTerrain } from "./terrain_scan.js";
 import { buildApron, buildHeliportQuad } from "./structures/aprons.js";
@@ -231,12 +232,12 @@ async function showDoorMenu(player) {
   const entries = [];
   const form = new ActionFormData().title("Base Blast Doors").body("Doors open while a lever is on, after Open, or during a launch cycle (opens, then closes 3 s after you pass through).");
   for (const b of builds) {
-    if (b.doors.length > 1) {
+    if (b.doors.filter((d) => !d.lift).length > 1) {
       form.button(`§a✈ Launch: ${b.name}\n§7cycle every door, closes behind you`);
       entries.push({ b, all: true });
     }
     b.doors.forEach((d, i) => {
-      const st = d.cycle ? "§bcycling" : d.state === "open" ? "§aopen" : d.state === "shut" ? "§7shut" : "§emoving";
+      const st = d.cycle ? "§bcycling" : d.state === "open" || d.state === "down" ? `§a${d.state}` : d.state === "shut" || d.state === "up" ? `§7${d.state}` : "§emoving";
       form.button(`§f${d.name} §8(${b.name}, ${b.dist} m)\n${st}`);
       entries.push({ b, i });
     });
@@ -245,10 +246,22 @@ async function showDoorMenu(player) {
   if (res.canceled || res.selection === undefined) return;
   const e = entries[res.selection];
   if (e.all) {
-    e.b.doors.forEach((_, i) => commandDoor(e.b.record, i, "cycle"));
+    e.b.doors.forEach((d, i) => { if (!d.lift) commandDoor(e.b.record, i, "cycle"); });
     return tell(player, "§aLaunch cycle started:§7 every door opens and closes 3 s after you pass through it (or after 60 s).");
   }
   const d = e.b.doors[e.i];
+  if (d.lift) {
+    const lp = await new ActionFormData()
+      .title(d.name)
+      .body(`${e.b.name}, ${e.b.dist} blocks away. Currently ${d.state}. Anything standing on the platform rides with it.`)
+      .button("§aLower\n§7down to the hangar level")
+      .button("§aRaise\n§7up to the runway level")
+      .button("Back")
+      .show(player);
+    if (lp.canceled || lp.selection === undefined) return;
+    if (lp.selection === 2) return showDoorMenu(player);
+    return tell(player, commandDoor(e.b.record, e.i, lp.selection === 0 ? "open" : "close"));
+  }
   const pick = await new ActionFormData()
     .title(d.name)
     .body(`${e.b.name}, ${e.b.dist} blocks away. Currently ${d.state}.`)
@@ -874,6 +887,7 @@ export function runBuilder(structureId, dimension, origin, rotation, variantId, 
     case "taxiway_corner":
       buildTaxiwayCornerV2(dimension, origin, rotation, variantId);
       break;
+    case "bunker_fire_team": case "bunker_platoon": case "bunker_garrison": case "bunker_command": buildBunker(structureId, dimension, origin, rotation, variantId, options); break;
     case "mountain_fighter_base": buildMountainFighterBaseStd(dimension, origin, rotation, variantId, options); break;
     case "mountain_fighter_base_long": buildMountainFighterBaseLong(dimension, origin, rotation, variantId, options); break;
     case "mountain_fighter_hangar": buildMountainFighterHangar(dimension, origin, rotation, variantId); break;

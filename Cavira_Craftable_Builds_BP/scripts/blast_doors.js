@@ -1,8 +1,9 @@
 import { world, system, BlockPermutation } from "@minecraft/server";
 import { toWorldLocation } from "./placement.js";
-import { doorCell, doorSpan, doorSteps, doorBox, doorRows } from "./door_geometry.js";
+import { doorCell, doorSpan, doorSteps, doorBox, doorRows, platformBlock, platformRing } from "./door_geometry.js";
 import { BLAST_DOOR, MOUNTAIN_SIZES } from "./structures/mountain_base.js";
 import { BASE_DOORS, BASE_SIZES } from "./structures/mountain_fighter_base.js";
+import { BUNKER_DOORS, BUNKER_SIZES } from "./structures/bunkers_v2.js";
 
 // ---------------------------------------------------------------------------
 // Sliding blast doors (v1.13.1).
@@ -32,9 +33,10 @@ const FREE = /(:air$|light_block)/;
 /** Door types: structure id -> { size, doors }. */
 const TYPES = {
   mountain_fighter_hangar: { size: MOUNTAIN_SIZES.mountain_fighter_hangar, doors: [BLAST_DOOR] },
-  ...Object.fromEntries(Object.keys(BASE_DOORS).map((id) => [id, { size: BASE_SIZES[id], doors: BASE_DOORS[id] }]))
+  ...Object.fromEntries(Object.keys(BASE_DOORS).map((id) => [id, { size: BASE_SIZES[id], doors: BASE_DOORS[id] }])),
+  ...Object.fromEntries(Object.keys(BUNKER_DOORS).map((id) => [id, { size: BUNKER_SIZES[id], doors: BUNKER_DOORS[id] }]))
 };
-const NAMES = { mountain_fighter_hangar: "Mountain Hangar", mountain_fighter_base: "Mountain Fighter Base", mountain_fighter_base_long: "Mountain Fighter Base (Long)" };
+const NAMES = { mountain_fighter_hangar: "Mountain Hangar", mountain_fighter_base: "Mountain Fighter Base", mountain_fighter_base_long: "Mountain Fighter Base (Long)", bunker_fire_team: "Fire Team Bunker", bunker_platoon: "Platoon Bunker", bunker_garrison: "Garrison Bunker", bunker_command: "Command Centre Bunker" };
 
 let records = [];
 const perms = new Map();
@@ -44,7 +46,7 @@ const perm = (id) => {
   return p;
 };
 
-const GEOMETRY = { mountain_fighter_base: 3, mountain_fighter_base_long: 3 }; // bump when a build's door layout changes
+const GEOMETRY = { mountain_fighter_base: 4, mountain_fighter_base_long: 4 }; // bump when a build's door layout changes
 
 function normalise(r) {
   r.type ??= "mountain_fighter_hangar"; // v1.13.0 records
@@ -139,10 +141,69 @@ function move(dimension, r, d, from, to) {
   return true;
 }
 
+/** True for an entity that is riding something (it moves with its vehicle). */
+function riding(e) {
+  try { return !!e.getComponent("minecraft:riding"); } catch { return false; }
+}
+
+/**
+ * Moves a lift platform one row (from step `from` to `to`), carrying everything
+ * standing on it (aircraft, vehicles, players, mobs) — the Navy carrier lift's
+ * approach: teleport each passenger by the same step, skipping riders, which
+ * travel with their vehicle.
+ */
+function movePlatform(dimension, r, d, from, to) {
+  const yOld = d.yTop - from, yNew = d.yTop - to, dy = yNew - yOld;
+  const a = W(r, d.x1, yOld + 1, d.z1), b = W(r, d.x2, yOld + 1, d.z2);
+  let riders = [];
+  try {
+    riders = dimension.getEntities({ location: { x: Math.min(a.x, b.x), y: a.y, z: Math.min(a.z, b.z) }, volume: { x: Math.abs(a.x - b.x) + 1, y: 16, z: Math.abs(a.z - b.z) + 1 } })
+      .filter((e) => !riding(e));
+  } catch {
+    riders = [];
+  }
+  const carry = () => {
+    for (const e of riders) {
+      try {
+        const l = e.location;
+        e.teleport({ x: l.x, y: l.y + dy, z: l.z }, { checkForBlocks: false, keepVelocity: false });
+      } catch {
+        // gone or unloaded
+      }
+    }
+  };
+  const put = (x, y, z, id) => {
+    try {
+      const blk = dimension.getBlock(W(r, x, y, z));
+      if (!blk) return false;
+      const now = blk.typeId;
+      if (now === id) return true;
+      const ours = FREE.test(now) || now === "minecraft:iron_bars" || now === platformBlock(d, x, z);
+      if (ours) blk.setPermutation(perm(id));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (dy > 0) carry(); // going up: lift passengers first, then the floor under them
+  for (let x = d.x1; x <= d.x2; x++) for (let z = d.z1; z <= d.z2; z++) {
+    if (!put(x, yNew, z, platformBlock(d, x, z))) return false;
+    put(x, yOld, z, "air");
+  }
+  if (dy < 0) carry();
+  const steps = doorSteps(d);
+  for (const [x, z] of platformRing(d)) {
+    if (from === 0 || to === 0) put(x, d.yTop + 1, z, to === 0 ? "air" : "minecraft:iron_bars");
+    if (from === steps || to === steps) put(x, d.yBot + 1, z, to === steps ? "air" : "minecraft:iron_bars");
+  }
+  return true;
+}
+
 function sound(dimension, r, d, id) {
   try {
     const bx = doorBox(d);
-    dimension.playSound(id, W(r, (bx.x1 + bx.x2) >> 1, bx.y1 + 3, d.z[0]), { volume: 2, pitch: 0.6 });
+    const zc = d.kind === "platform" ? (d.z1 + d.z2) >> 1 : d.z[0];
+    dimension.playSound(id, W(r, (bx.x1 + bx.x2) >> 1, bx.y1 + 3, zc), { volume: 2, pitch: 0.6 });
   } catch {
     // cosmetic
   }
@@ -152,6 +213,22 @@ function stepDoor(dimension, r, d, s) {
   const states = d.sensors.map((p) => sensor(dimension, W(r, p.x, p.y, p.z)));
   if (states.every((x) => x === "unloaded")) return "unloaded";
   if (states.every((x) => x === "gone")) return "gone";
+  if (d.kind === "platform") {
+    // buttons: each press (lamp lights) sends the lift to the other level
+    const on = states.map((x) => x === "on");
+    if (s.lastOn && on.some((v, i) => v && !s.lastOn[i])) s.manual = !s.manual;
+    s.lastOn = on;
+    const steps = doorSteps(d);
+    const target = s.manual ? steps : 0;
+    if (target === s.k) return "idle";
+    const next = s.k + (target > s.k ? 1 : -1);
+    if (!movePlatform(dimension, r, d, s.k, next)) return "moving";
+    if (s.k === 0 || s.k === steps) sound(dimension, r, d, "random.anvil_land");
+    s.k = next;
+    s.wait = 3;
+    if (s.k === 0 || s.k === steps) { sound(dimension, r, d, "random.anvil_land"); return "settled"; }
+    return "moving";
+  }
   // launch cycle: wait for something to pass through, then close once the doorway is clear
   if (s.cycle > 0) {
     const bx = doorBox(d);
@@ -213,7 +290,8 @@ export function nearbyDoorBuilds(player, range = 512) {
       dist: Math.round(dist),
       doors: TYPES[r.type].doors.map((d, i) => {
         const s = r.doors[i], steps = doorSteps(d);
-        return { name: d.name, state: s.k === 0 ? "shut" : s.k === steps ? "open" : "moving", manual: s.manual, cycle: s.cycle > 0 };
+        const lift = d.kind === "platform";
+        return { name: d.name, lift, state: s.k === 0 ? (lift ? "up" : "shut") : s.k === steps ? (lift ? "down" : "open") : "moving", manual: s.manual, cycle: s.cycle > 0 };
       })
     }));
 }
@@ -235,6 +313,7 @@ export function commandDoor(record, doorIndex, cmd) {
   } catch {
     // unloaded
   }
+  if (d.kind === "platform") return cmd === "open" ? `§a${d.name} lowering to the lower level.` : `§a${d.name} rising to the upper level.`;
   if (cmd === "close" && lit) return `§e${d.name}: a lever or redstone signal is holding it open — switch it off to close.`;
   if (cmd === "cycle") return `§a${d.name} opening.§7 It closes 3 s after you pass through (or after 60 s).`;
   return cmd === "open" ? `§a${d.name} opening.` : `§7${d.name} closing.`;
