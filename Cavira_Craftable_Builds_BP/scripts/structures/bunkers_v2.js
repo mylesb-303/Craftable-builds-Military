@@ -161,13 +161,14 @@ export function buildBunker(id, dimension, origin, rotation, variantId, options 
   const earth = ["minecraft:grass_block", "minecraft:coarse_dirt", "minecraft:moss_block", "minecraft:grass_block", "minecraft:dirt"].map((i) => c.P(i));
   const earthAt = (x, y, z) => earth[(((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) >>> 0) % earth.length];
   const face = c.P("minecraft:polished_andesite"), deep = c.P("minecraft:deepslate"), bars = c.P("minecraft:iron_bars");
+  const obsidian = c.P("minecraft:obsidian");
   const stairs = { south: c.stairs(STAIR_ID, "south"), north: c.stairs(STAIR_ID, "north") };
   const slit = (x, y, z) => y === walk + 1 && (
-    ((x === cx - 6 || x === cx - 7 || x === cx + 6 || x === cx + 7) && z >= D - 11 && z <= D - 5 && (z - D) % 3 === 0) ||
+    ((x <= cx - 6 || x >= cx + 6) && z >= D - 11 && z <= D - 5 && (z - D) % 3 === 0) ||
     ((z === D - 3 || z === D - 2) && (x === cx - 4 || x === cx + 3)));
 
   carve(c, {
-    W: s.W, D, H: size.y, zRange: options.zRange, layers,
+    W: s.W, D, H: size.y, zRange: options.zRange, layers, shell: 3,
     material: (x, y, z, kind, li) => {
       const m = meta[li];
       if (m.kind === "slot" && z > D - 2) return null;           // the door face is open to the outside
@@ -180,9 +181,11 @@ export function buildBunker(id, dimension, origin, rotation, variantId, options 
       if (y >= walk) {                                            // the blockhouse above ground
         if (slit(x, y, z)) return bars;
         if (kind === "inner") return c.P("minecraft:gray_concrete");
+        if (kind === "outer") return z >= D - 1 ? face : obsidian;  // obsidian core of the 3-block shell (concrete on the front face)
         return z >= D - 3 ? face : earthAt(x, y, z);              // earth-covered, concrete front
       }
       if (kind === "inner") return y >= walk - 1 ? c.P("minecraft:gray_concrete") : B.lightGrey;
+      if (kind === "outer") return obsidian;                      // every wall, floor and roof: concrete | obsidian | rock
       return m.kind === "pit" || m.kind === "slot" ? B.concrete : deep;
     }
   });

@@ -237,7 +237,7 @@ async function showDoorMenu(player) {
       entries.push({ b, all: true });
     }
     b.doors.forEach((d, i) => {
-      const st = d.cycle ? "§bcycling" : d.state === "open" || d.state === "down" ? `§a${d.state}` : d.state === "shut" || d.state === "up" ? `§7${d.state}` : "§emoving";
+      const st = d.cycle ? "§bcycling" : d.state === "open" ? "§aopen" : d.state === "shut" ? "§7shut" : d.state === "moving" ? "§emoving" : `§a${d.state}`;
       form.button(`§f${d.name} §8(${b.name}, ${b.dist} m)\n${st}`);
       entries.push({ b, i });
     });
@@ -251,16 +251,15 @@ async function showDoorMenu(player) {
   }
   const d = e.b.doors[e.i];
   if (d.lift) {
-    const lp = await new ActionFormData()
+    const lf = new ActionFormData()
       .title(d.name)
-      .body(`${e.b.name}, ${e.b.dist} blocks away. Currently ${d.state}. Anything standing on the platform rides with it.`)
-      .button("§aLower\n§7down to the hangar level")
-      .button("§aRaise\n§7up to the runway level")
-      .button("Back")
-      .show(player);
+      .body(`${e.b.name}, ${e.b.dist} blocks away. Currently ${d.state}. Anything standing on the platform rides with it.`);
+    d.stops.forEach((name, i) => lf.button(i === d.at ? `§7${name[0].toUpperCase()}${name.slice(1)}\n§8lift is here` : `§aGo to the ${name}`));
+    lf.button("Back");
+    const lp = await lf.show(player);
     if (lp.canceled || lp.selection === undefined) return;
-    if (lp.selection === 2) return showDoorMenu(player);
-    return tell(player, commandDoor(e.b.record, e.i, lp.selection === 0 ? "open" : "close"));
+    if (lp.selection === d.stops.length) return showDoorMenu(player);
+    return tell(player, commandDoor(e.b.record, e.i, `stop:${lp.selection}`));
   }
   const pick = await new ActionFormData()
     .title(d.name)

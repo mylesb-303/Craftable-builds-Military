@@ -14,18 +14,20 @@
 //             rows:  (x, z) => N }         hollow height (0 = solid)
 //   material(x, y, z, kind, layerIndex) -> permutation | null
 //     kind: "floor" | "inner" (within 1 block) | "outer" (2nd block)
+//           | "shell" (3rd block, only with shell: 3 — v1.15 bunkers put the
+//             obsidian core in the 2nd block and close it in with a 3rd)
 // Only rows z1w..z2w are written (build sections), with a 2-row margin read.
 // ---------------------------------------------------------------------------
 
 const NONE = -32768;
 
-export function carve(c, { W, D, H, zRange, layers, material }) {
+export function carve(c, { W, D, H, zRange, layers, material, shell = 2 }) {
   const [zw1, zw2] = zRange ?? [0, D - 1];
   const air = c.B.air;
   const L = [];
   for (const layer of layers) {
-    const bx1 = Math.max(0, layer.x1 - 2), bx2 = Math.min(W - 1, layer.x2 + 2);
-    const bz1 = Math.max(0, layer.z1 - 2, zw1 - 4), bz2 = Math.min(D - 1, layer.z2 + 2, zw2 + 4);
+    const bx1 = Math.max(0, layer.x1 - shell), bx2 = Math.min(W - 1, layer.x2 + shell);
+    const bz1 = Math.max(0, layer.z1 - shell, zw1 - 4), bz2 = Math.min(D - 1, layer.z2 + shell, zw2 + 4);
     if (bx1 > bx2 || bz1 > bz2) { L.push(null); continue; }
     const bw = bx2 - bx1 + 1, bd = bz2 - bz1 + 1;
     const F = new Int16Array(bw * bd), N = new Int16Array(bw * bd);
@@ -58,7 +60,8 @@ export function carve(c, { W, D, H, zRange, layers, material }) {
       return [top, bot];
     };
     const [T1, B1] = filt(1), [T2, B2] = filt(2);
-    L.push({ bx1, bz1, bw, bd, F, N, T1, B1, T2, B2 });
+    const [T3, B3] = shell >= 3 ? filt(3) : [T2, B2];
+    L.push({ bx1, bz1, bw, bd, F, N, T1, B1, T2, B2, T3, B3 });
   }
 
   const hollow = (x, y, z) => {
@@ -72,7 +75,12 @@ export function carve(c, { W, D, H, zRange, layers, material }) {
     return false;
   };
 
-  // 1) linings (never into any layer's hollow)
+  // 1) linings (never into any layer's hollow). Where two layers' linings overlap the
+  //    more inward kind wins (floor > inner > outer > shell), so a thin wall between
+  //    two rooms keeps its finish on both faces whatever order the layers come in.
+  const RANK = { floor: 1, inner: 2, outer: 3, shell: 4 };
+  const zw0 = Math.max(0, zw1), span = Math.max(0, Math.min(D - 1, zw2) - zw0 + 1);
+  const best = new Uint8Array(W * H * span);
   L.forEach((l, li) => {
     if (!l) return;
     for (let lz = 0; lz < l.bd; lz++) {
@@ -80,15 +88,19 @@ export function carve(c, { W, D, H, zRange, layers, material }) {
       if (z < zw1 || z > zw2) continue;
       for (let lx = 0; lx < l.bw; lx++) {
         const k = lz * l.bw + lx;
-        const t2 = l.T2[k];
-        if (t2 === NONE) continue;
+        const t2 = l.T2[k], t3 = l.T3[k];
+        if (t3 === NONE) continue;
         const x = lx + l.bx1;
-        const own = l.N[k], f = l.F[k], t1 = l.T1[k], b1 = l.B1[k];
-        for (let y = Math.max(0, l.B2[k] - 2); y <= t2 + 1 && y < H; y++) {
+        const own = l.N[k], f = l.F[k], t1 = l.T1[k], b1 = l.B1[k], b2 = l.B2[k];
+        const lo = shell >= 3 ? l.B3[k] - 3 : b2 - 2, hi = shell >= 3 ? t3 + 2 : t2 + 1;
+        for (let y = Math.max(0, lo); y <= hi && y < H; y++) {
           if (hollow(x, y, z)) continue;
-          const kind = own && y === f - 1 ? "floor" : t1 !== NONE && y >= b1 - 1 && y <= t1 ? "inner" : "outer";
+          const kind = own && y === f - 1 ? "floor" : t1 !== NONE && y >= b1 - 1 && y <= t1 ? "inner"
+            : shell < 3 || (t2 !== NONE && y >= b2 - 2 && y <= t2 + 1) ? "outer" : "shell";
+          const bi = ((z - zw0) * H + y) * W + x, rk = RANK[kind];
+          if (best[bi] && best[bi] < rk) continue;
           const p = material(x, y, z, kind, li);
-          if (p) c.set(x, y, z, p);
+          if (p) { c.set(x, y, z, p); best[bi] = rk; }
         }
       }
     }

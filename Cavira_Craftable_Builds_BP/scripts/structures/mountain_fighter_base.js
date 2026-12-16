@@ -6,16 +6,19 @@ import { buildDoorShut } from "../door_geometry.js";
 import { carve, arch } from "../cavern.js";
 
 // ---------------------------------------------------------------------------
-// Hidden Mountain Fighter Base (v1.14) — one build, two levels.
+// Hidden Mountain Fighter Base (v1.15) — one build, three levels.
 //
 //  RUNWAY LEVEL (dug into the mountain, rounded like the hardened shelter)
 //    lift hall (dome) with a 25×25 AIRCRAFT LIFT; glass viewing bridge
 //    arched runway tunnel, side hangars A1-A8, arched mountain door that sinks
 //    into a pit, rough rock portal
-//  HANGAR LEVEL (24 blocks below)
-//    lift lobby (dome), hangar corridor with 6 hangars B1-B6, command centre
-//    (map room with item-frame map table, operations room), support wing
-//    (briefing, mess, armoury, bunks), 2-wide stair tunnel up to the lift hall
+//  HANGAR LEVEL 1 (24 blocks below)
+//    lift lobby (dome), hangar corridor with 8 hangars B1-B8, 2-wide stair
+//    tunnel up to the lift hall, switchback stairs down to level 2
+//  HANGAR LEVEL 2 (48 blocks below)
+//    lift lobby, hangar corridor with 8 hangars C1-C8, command centre (map
+//    room with item-frame map table, operations room), support wing
+//    (briefing, mess, armoury, bunks)
 //
 // The lift works like the Navy carrier lift: the platform moves a block at a
 // time and carries whatever stands on it. Excavation mode: only the hollows
@@ -23,9 +26,11 @@ import { carve, arch } from "../cavern.js";
 // ---------------------------------------------------------------------------
 
 const DOOR_H = 16;          // tunnel / door height at the centre
-const WALK = 30;            // runway-level floor row (pits and the lower level sit below)
+const WALK = 51;            // runway-level floor row (pits and the hangar levels sit below)
 const SY = WALK - 1;        // runway-level floor surface
-const UW = WALK - 24;       // hangar-level floor row
+const UW1 = WALK - 24;      // hangar level 1 floor row
+const UW2 = WALK - 48;      // hangar level 2 floor row (command centre, support wing)
+const UW = UW2;
 const UH = 14;              // hangar-level vault height
 const CX = 52;
 const W = 105;
@@ -40,9 +45,14 @@ const BZ1 = LZ + LR + 1, BZ2 = BZ1 + 5;
 const RZ1 = BZ2 + 1;        // runway starts in front of the bridge
 const SIDE_Z0 = RZ1 + 24;
 const LOBBY_R = 23;
-const CORRIDOR = { z1: LZ, z2: LZ + 100 };
-const LOWER_BAYS = [[8, CX - 6], [CX + 6, 96]].flatMap(([x1, x2], s) =>
-  [0, 1, 2].map((i) => [x1, x2, LZ + 34 + i * 26, `B${s * 3 + i + 1}`]));
+const CORRIDOR = { z1: LZ, z2: LZ + 126 };
+const levelBays = (p) => [[8, CX - 6], [CX + 6, 96]].flatMap(([x1, x2], s) =>
+  [0, 1, 2, 3].map((i) => [x1, x2, LZ + 34 + i * 26, `${p}${s * 4 + i + 1}`]));
+const L1_BAYS = levelBays("B"), L2_BAYS = levelBays("C");
+const LOWER_BAYS = [...L1_BAYS, ...L2_BAYS];
+// switchback stairs from the end of the level-1 corridor down to the end of the level-2 corridor:
+// flight A (west) descends south 12, landing, flight B (east) descends north 12
+const SB = { z0: CORRIDOR.z2 + 1, z1: CORRIDOR.z2 + 12, land: CORRIDOR.z2 + 13 };
 const CMD = { x1: 3, x2: 27, z1: 3, z2: 41, split: 25 };            // command centre (map room | operations)
 const WING = { x2: 100, cz1: LZ + 2, cz2: LZ + 5 };                   // support wing corridor (beside the stair tunnel)
 // north-room doors pass under the stair tunnel, so they sit where it is still high overhead (x <= 89)
@@ -52,12 +62,13 @@ const WING_ROOMS = [
   { x1: 76, x2: 86, z1: 29, z2: 41, type: "armoury", door: 80 },
   { x1: 88, x2: 100, z1: 29, z2: 41, type: "bunks", door: 93 }
 ];
-const STAIR = { x1: CX + 21, x2: CX + 44, z1: LZ, z2: LZ + 1 }; // descends east, 24 rows
+const STAIR = { x1: CX + 21, x2: CX + 44, z1: LZ, z2: LZ + 1 }; // runway level → level 1, descends east, 24 rows
 
 const GLYPHS = {
   ...FONT,
   A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
-  B: ["11110", "10001", "10001", "11110", "10001", "10001", "11110"]
+  B: ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
+  C: ["01110", "10001", "10000", "10000", "10000", "10001", "01110"]
 };
 
 export const BASE_RUNWAY = { mountain_fighter_base: 160, mountain_fighter_base_long: 240 };
@@ -85,11 +96,13 @@ export function baseLayout(rl) {
     zone: [OZ - 14, D - 1]
   };
   const lift = {
-    kind: "platform", name: "Aircraft lift", ...LIFT, yTop: SY, yBot: UW - 1,
+    kind: "platform", name: "Aircraft lift", ...LIFT, yTop: SY, yBot: UW2 - 1,
+    stops: [{ y: SY, name: "runway level" }, { y: UW1 - 1, name: "hangar level 1" }, { y: UW2 - 1, name: "hangar level 2" }],
     sensors: [
-      { x: CX - 16, y: SY, z: LZ },         // runway level, beside the lift
-      { x: CX - 16, y: UW - 1, z: LZ },     // hangar level, beside the lift
-      { x: 14, y: UW, z: 33 }               // command centre
+      { x: CX - 16, y: SY, z: LZ, stop: 0 },        // runway level, beside the lift: calls it up here
+      { x: CX - 16, y: UW1 - 1, z: LZ, stop: 1 },   // level 1, beside the lift
+      { x: CX - 16, y: UW2 - 1, z: LZ, stop: 2 },   // level 2, beside the lift
+      { x: 14, y: UW2, z: 33 }                      // command centre: up to the runway, or down when it is there
     ],
     zone: [LZ - 12, LZ + 12]
   };
@@ -99,10 +112,12 @@ export function baseLayout(rl) {
     ...sideBays.map(([x1, x2, bc]) => (x1 < CX
       ? { x1: x1 + 3, x2, y1: WALK, y2: WALK + 6, z1: bc - 9, z2: bc + 9 }
       : { x1, x2: x2 - 3, y1: WALK, y2: WALK + 6, z1: bc - 9, z2: bc + 9 })),
-    { x1: CX - 10, x2: CX + 10, y1: UW, y2: UW + 8, z1: LIFT.z2 + 2, z2: CORRIDOR.z2 - 4 }, // the lift's guard rails stand inside the shaft edge
-    ...LOWER_BAYS.map(([x1, x2, bc]) => (x1 < CX
-      ? { x1: x1 + 3, x2, y1: UW, y2: UW + 6, z1: bc - 9, z2: bc + 9 }
-      : { x1, x2: x2 - 3, y1: UW, y2: UW + 6, z1: bc - 9, z2: bc + 9 }))
+    ...[[UW1, L1_BAYS], [UW2, L2_BAYS]].flatMap(([fy, bays]) => [
+      { x1: CX - 10, x2: CX + 10, y1: fy, y2: fy + 8, z1: LIFT.z2 + 2, z2: CORRIDOR.z2 - 4 }, // the lift's guard rails stand inside the shaft edge
+      ...bays.map(([x1, x2, bc]) => (x1 < CX
+        ? { x1: x1 + 3, x2, y1: fy, y2: fy + 6, z1: bc - 9, z2: bc + 9 }
+        : { x1, x2: x2 - 3, y1: fy, y2: fy + 6, z1: bc - 9, z2: bc + 9 }))
+    ])
   ];
   return { rl, OZ, D, size, doors: [door, lift], envelope, sideBays };
 }
@@ -125,13 +140,26 @@ function upperRows(L, x, z) {
   return n;
 }
 
-/** Hangar level: lobby dome, corridor, hangars, command centre, support wing. */
-function lowerRows(x, z) {
+/** Both hangar levels: lobby dome, corridor, 8 hangars. */
+function hangarRows(x, z, bays) {
   let n = 0;
   const d = Math.hypot(x - CX, z - LZ);
   if (d <= LOBBY_R + 0.5) n = Math.max(n, arch(d, LOBBY_R, UH));
   if (z >= CORRIDOR.z1 && z <= CORRIDOR.z2) n = Math.max(n, arch(x - CX, 15, UH));
-  for (const b of LOWER_BAYS) if (inBay(x, z, b)) n = Math.max(n, bayRows(z - b[2]));
+  for (const b of bays) if (inBay(x, z, b)) n = Math.max(n, bayRows(z - b[2]));
+  return n;
+}
+
+/** Level 1: hangars plus the passage from the foot of the runway stair tunnel. */
+function level1Rows(x, z) {
+  let n = hangarRows(x, z, L1_BAYS);
+  if (x >= CX + 20 && x <= WING.x2 && z >= WING.cz1 && z <= WING.cz2) n = Math.max(n, 4);
+  return n;
+}
+
+/** Level 2: hangars, command centre, support wing. */
+function lowerRows(x, z) {
+  let n = hangarRows(x, z, L2_BAYS);
   if (x >= CMD.x1 && x <= CMD.x2 && z >= CMD.z1 && z <= CMD.z2 && z !== CMD.split && z !== CMD.split + 1) n = Math.max(n, 7);
   if (x >= 13 && x <= 14 && (z === CMD.split || z === CMD.split + 1)) n = Math.max(n, 3);         // map room ↔ operations
   if (x >= CMD.x2 + 1 && x <= CX - LOBBY_R + 2 && z >= LZ - 1 && z <= LZ) n = Math.max(n, 4);       // command centre ↔ lobby
@@ -154,30 +182,34 @@ export function buildMountainFighterBase(id, dimension, origin, rotation, varian
   const rock = ["minecraft:stone", "minecraft:andesite", "minecraft:tuff", "minecraft:cobblestone", "minecraft:mossy_cobblestone", "minecraft:cobbled_deepslate", "minecraft:stone"].map((i) => c.P(i));
   const rockAt = (x, y, z) => rock[(((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) >>> 0) % rock.length];
   const bricks = c.P("minecraft:stone_bricks"), deep = c.P("minecraft:deepslate"), rib = c.P("minecraft:polished_blackstone_bricks");
-  const stairStep = c.stairs("minecraft:polished_deepslate_stairs", "west");
   const moss = c.P("minecraft:moss_block");
 
   // ---- 1) dig both levels, the lift shaft, the stair tunnel and the door pit ------
   const layers = [
     { x1: 0, x2: W - 1, z1: 0, z2: D - 1, floor: WALK, rows: (x, z) => upperRows(L, x, z) },          // 0 runway level
-    { x1: 0, x2: W - 1, z1: 0, z2: CORRIDOR.z2 + 2, floor: UW, rows: lowerRows },                       // 1 hangar level
-    { ...LIFT, floor: UW - 1, rows: () => SY - (UW - 1) + 1 },                                          // 2 lift shaft
-    { ...STAIR, floor: (x) => WALK - (x - (CX + 20)), rows: () => 4 },                                  // 3 stair tunnel
-    { x1: door.x1, x2: door.x2, z1: OZ, z2: OZ + 1, floor: (x) => WALK - door.cols[x - door.x1], rows: (x) => door.cols[x - door.x1] } // 4 door pit
+    { x1: 0, x2: W - 1, z1: 0, z2: CORRIDOR.z2 + 2, floor: UW1, rows: level1Rows },                     // 1 hangar level 1
+    { x1: 0, x2: W - 1, z1: 0, z2: CORRIDOR.z2 + 2, floor: UW2, rows: lowerRows },                      // 2 hangar level 2
+    { ...LIFT, floor: UW2 - 1, rows: () => SY - (UW2 - 1) + 1 },                                        // 3 lift shaft
+    { ...STAIR, floor: (x) => WALK - (x - (CX + 20)), rows: () => 4 },                                  // 4 stair tunnel
+    { x1: door.x1, x2: door.x2, z1: OZ, z2: OZ + 1, floor: (x) => WALK - door.cols[x - door.x1], rows: (x) => door.cols[x - door.x1] }, // 5 door pit
+    { x1: CX - 2, x2: CX - 1, z1: SB.z0, z2: SB.z1, floor: (x, z) => UW1 - (z - CORRIDOR.z2), rows: () => 4 },   // 6 flight A
+    { x1: CX - 2, x2: CX + 2, z1: SB.land, z2: SB.land + 1, floor: UW1 - 12, rows: () => 4 },                    // 7 landing
+    { x1: CX + 1, x2: CX + 2, z1: SB.z0, z2: SB.z1, floor: (x, z) => UW1 - 12 - (SB.land - z), rows: () => 4 }    // 8 flight B
   ];
-  carve(c, {
+  const flightFace = { 4: c.stairs("minecraft:polished_deepslate_stairs", "west"), 6: c.stairs("minecraft:polished_deepslate_stairs", "north"), 8: c.stairs("minecraft:polished_deepslate_stairs", "south") };
+  const { hollow } = carve(c, {
     W, D, H: size.y, zRange: options.zRange, layers,
     material: (x, y, z, kind, li) => {
       const portal = li === 0 && z >= OZ + 2;
       if (portal) return kind === "floor" && (x * 7 + z * 5) % 6 === 0 ? moss : rockAt(x, y, z);
-      if (li === 4 || li === 2) return kind === "floor" ? B.concrete : kind === "inner" ? B.tile : deep;
+      if (li === 5 || li === 3) return kind === "floor" ? B.concrete : kind === "inner" ? B.tile : deep;
       if (kind === "floor") {
-        if (li === 3) return stairStep;
+        if (flightFace[li]) return flightFace[li];
         if (li === 0 && z >= RZ1 && z < OZ + 2 && Math.abs(x - CX) <= 15) return Math.abs(x - CX) > PAVED ? shoulder(c, x, z) : asphalt(c, x, z);
         return B.smooth;
       }
       if (kind === "outer") return deep;
-      const base = li === 1 ? UW : WALK;
+      const base = li === 1 || li >= 6 ? UW1 : li === 2 ? UW2 : WALK;
       if (li === 0 && Math.abs(x - CX) <= 18 && z >= RZ1 && z < OZ && z % 8 === 0) return rib;
       return y <= base + 1 ? B.tile : bricks;
     }
@@ -271,22 +303,31 @@ export function buildMountainFighterBase(id, dimension, origin, rotation, varian
     floorText(label, CX + sx * 17, bc, floorY, B.yellow, west);
   };
   for (const b of L.sideBays) fitBay(b, b[0] < CX, SY);
-  for (const b of LOWER_BAYS) fitBay(b, b[0] < CX, UW - 1);
+  for (const b of L1_BAYS) fitBay(b, b[0] < CX, UW1 - 1);
+  for (const b of L2_BAYS) fitBay(b, b[0] < CX, UW2 - 1);
 
   // ---- 4) aircraft lift: platform (built up), hazard frame, shaft lights ----------
   buildDoorShut(c, lift);
-  for (const y of [SY, UW - 1]) for (let x = LIFT.x1 - 2; x <= LIFT.x2 + 2; x++) for (let z = LIFT.z1 - 2; z <= LIFT.z2 + 2; z++) {
+  for (const y of [SY, UW1 - 1, UW2 - 1]) for (let x = LIFT.x1 - 2; x <= LIFT.x2 + 2; x++) for (let z = LIFT.z1 - 2; z <= LIFT.z2 + 2; z++) {
     if (x < LIFT.x1 || x > LIFT.x2 || z < LIFT.z1 || z > LIFT.z2) c.set(x, y, z, (x + z) % 2 ? B.yellow : B.black);
   }
-  for (let y = UW + 2; y < SY - 2; y += 5) for (const [x, z] of [[LIFT.x1 - 1, LZ], [LIFT.x2 + 1, LZ], [CX, LIFT.z1 - 1], [CX, LIFT.z2 + 1]]) c.set(x, y, z, B.sea);
+  for (let y = UW2 + 2; y < SY - 2; y += 5) for (const [x, z] of [[LIFT.x1 - 1, LZ], [LIFT.x2 + 1, LZ], [CX, LIFT.z1 - 1], [CX, LIFT.z2 + 1]]) {
+    if (!hollow(x, y, z)) c.set(x, y, z, B.sea);                  // shaft wall lights (not where a lobby opens onto the shaft)
+  }
   line(CX, LIFT.z2 + 3, CX, thrI - 1, SY);
-  line(CX, LIFT.z2 + 3, CX, CORRIDOR.z2 - 4, UW - 1);
+  for (const fy of [UW1, UW2]) {
+    line(CX, LIFT.z2 + 3, CX, CORRIDOR.z2 - 4, fy - 1);
+    for (let z = LZ + 26; z < CORRIDOR.z2; z += 8) for (const dx of [-8, 0, 8]) c.set(CX + dx, fy + arch(dx, 15, UH), z, warm);
+  }
   for (const [r, step] of [[8, 60], [17, 30]]) for (let a = 0; a < 360; a += step) {
     const t = (a * Math.PI) / 180, x = Math.round(CX + Math.cos(t) * r), z = Math.round(LZ + Math.sin(t) * r);
     c.set(x, WALK + Math.max(upperRows(L, x, z), 1), z, B.sea);
-    c.set(x, UW + Math.max(lowerRows(x, z), 1), z, B.sea);
+    c.set(x, UW1 + Math.max(level1Rows(x, z), 1), z, B.sea);
+    c.set(x, UW2 + Math.max(lowerRows(x, z), 1), z, B.sea);
   }
-  for (let z = LZ + 26; z < CORRIDOR.z2; z += 8) for (const dx of [-8, 0, 8]) c.set(CX + dx, UW + arch(dx, 15, UH), z, warm);
+  // switchback stairs: lights in the landing and down the flights, level signs at the top and bottom
+  for (const x of [CX - 2, CX + 2]) c.set(x, UW1 - 12 + 4, SB.land + 1, B.sea);
+  for (const z of [SB.z0 + 4, SB.z0 + 9]) { c.set(CX - 2, UW1 - (z - CORRIDOR.z2) + 4, z, B.sea); c.set(CX + 2, UW1 - 12 - (SB.land - z) + 4, z, B.sea); }
 
   // ---- 5) glass viewing bridge with ladder columns ---------------------------------
   const glass = c.P("minecraft:glass");
@@ -340,7 +381,7 @@ export function buildMountainFighterBase(id, dimension, origin, rotation, varian
     const doorSouth = r.z2 < LZ;
     furnishRoom(c, { x1: r.x1, z1: r.z1, x2: r.x2, z2: r.z2, walk: UW, h: 5, type: r.type, door: doorSouth ? "south" : "north", doorU: r.door - r.x1 });
   }
-  for (let x = CX + 22; x <= WING.x2; x += 6) c.set(x, UW + 4, LZ + 3, B.sea);
+  for (const fy of [UW1, UW2]) for (let x = CX + 22; x <= WING.x2; x += 6) c.set(x, fy + 4, LZ + 3, B.sea);
 }
 
 export const buildMountainFighterBaseStd = (d, o, r, v, opts) => buildMountainFighterBase("mountain_fighter_base", d, o, r, v, opts);

@@ -1,6 +1,6 @@
 import { world, system, BlockPermutation } from "@minecraft/server";
 import { toWorldLocation } from "./placement.js";
-import { doorCell, doorSpan, doorSteps, doorBox, doorRows, platformBlock, platformRing } from "./door_geometry.js";
+import { doorCell, doorSpan, doorSteps, doorBox, doorRows, platformBlock, platformRing, platformStops } from "./door_geometry.js";
 import { BLAST_DOOR, MOUNTAIN_SIZES } from "./structures/mountain_base.js";
 import { BASE_DOORS, BASE_SIZES } from "./structures/mountain_fighter_base.js";
 import { BUNKER_DOORS, BUNKER_SIZES } from "./structures/bunkers_v2.js";
@@ -46,7 +46,7 @@ const perm = (id) => {
   return p;
 };
 
-const GEOMETRY = { mountain_fighter_base: 4, mountain_fighter_base_long: 4 }; // bump when a build's door layout changes
+const GEOMETRY = { mountain_fighter_base: 5, mountain_fighter_base_long: 5 }; // bump when a build's door layout changes
 
 function normalise(r) {
   r.type ??= "mountain_fighter_hangar"; // v1.13.0 records
@@ -55,7 +55,15 @@ function normalise(r) {
   if ((GEOMETRY[r.type] ?? 1) !== (r.v ?? 1)) return false; // built with an older door layout: leave it alone
   r.v = GEOMETRY[r.type] ?? 1;
   const old = r.doors ?? [{ k: r.k ?? 0 }];
-  r.doors = T.doors.map((d, i) => ({ k: Math.max(0, Math.min(doorSteps(d), old[i]?.k | 0)), manual: !!old[i]?.manual, cycle: 0, seen: false, clear: 0, wait: 0 }));
+  r.doors = T.doors.map((d, i) => {
+    const steps = doorSteps(d);
+    const s = { k: Math.max(0, Math.min(steps, old[i]?.k | 0)), manual: !!old[i]?.manual, cycle: 0, seen: false, clear: 0, wait: 0 };
+    if (d.kind === "platform") { // lift target: a stop's step (older saves only had up/down)
+      const t = Number.isFinite(old[i]?.t) ? old[i].t : s.manual ? steps : 0;
+      s.t = platformStops(d).some((st) => st.k === t) ? t : 0;
+    }
+    return s;
+  });
   delete r.k;
   return true;
 }
@@ -72,7 +80,7 @@ function load() {
 function save() {
   try {
     world.setDynamicProperty(PROP, JSON.stringify(records.map(({ type, v, dim, origin, rotation, doors }) => ({
-      type, v, dim, origin, rotation, doors: doors.map(({ k, manual }) => ({ k, manual }))
+      type, v, dim, origin, rotation, doors: doors.map(({ k, manual, t }) => (t === undefined ? { k, manual } : { k, manual, t }))
     }))));
   } catch {
     // too large or unavailable: doors still work this session
@@ -191,10 +199,10 @@ function movePlatform(dimension, r, d, from, to) {
     put(x, yOld, z, "air");
   }
   if (dy < 0) carry();
-  const steps = doorSteps(d);
-  for (const [x, z] of platformRing(d)) {
-    if (from === 0 || to === 0) put(x, d.yTop + 1, z, to === 0 ? "air" : "minecraft:iron_bars");
-    if (from === steps || to === steps) put(x, d.yBot + 1, z, to === steps ? "air" : "minecraft:iron_bars");
+  // guard rails: down round the shaft at the level the platform reaches, up at the level it leaves
+  for (const st of platformStops(d)) {
+    if (from !== st.k && to !== st.k) continue;
+    for (const [x, z] of platformRing(d)) put(x, st.y + 1, z, to === st.k ? "air" : "minecraft:iron_bars");
   }
   return true;
 }
@@ -214,19 +222,24 @@ function stepDoor(dimension, r, d, s) {
   if (states.every((x) => x === "unloaded")) return "unloaded";
   if (states.every((x) => x === "gone")) return "gone";
   if (d.kind === "platform") {
-    // buttons: each press (lamp lights) sends the lift to the other level
+    // buttons: a press (lamp lights) calls the lift to that button's level; a button
+    // with no level of its own sends it to the top, or to the bottom when it is already up
+    const stops = platformStops(d), steps = doorSteps(d);
     const on = states.map((x) => x === "on");
-    if (s.lastOn && on.some((v, i) => v && !s.lastOn[i])) s.manual = !s.manual;
+    if (s.lastOn) d.sensors.forEach((p, i) => {
+      if (!on[i] || s.lastOn[i]) return;
+      s.t = Number.isInteger(p.stop) && stops[p.stop] ? stops[p.stop].k : s.t === 0 ? steps : 0;
+    });
     s.lastOn = on;
-    const steps = doorSteps(d);
-    const target = s.manual ? steps : 0;
-    if (target === s.k) return "idle";
-    const next = s.k + (target > s.k ? 1 : -1);
+    s.manual = s.t !== 0;
+    if (s.t === s.k) return "idle";
+    const next = s.k + (s.t > s.k ? 1 : -1);
+    const atStop = (k) => stops.some((st) => st.k === k);
     if (!movePlatform(dimension, r, d, s.k, next)) return "moving";
-    if (s.k === 0 || s.k === steps) sound(dimension, r, d, "random.anvil_land");
+    if (atStop(s.k)) sound(dimension, r, d, "random.anvil_land");
     s.k = next;
     s.wait = 3;
-    if (s.k === 0 || s.k === steps) { sound(dimension, r, d, "random.anvil_land"); return "settled"; }
+    if (s.k === s.t) { sound(dimension, r, d, "random.anvil_land"); return "settled"; }
     return "moving";
   }
   // launch cycle: wait for something to pass through, then close once the doorway is clear
@@ -290,17 +303,33 @@ export function nearbyDoorBuilds(player, range = 512) {
       dist: Math.round(dist),
       doors: TYPES[r.type].doors.map((d, i) => {
         const s = r.doors[i], steps = doorSteps(d);
-        const lift = d.kind === "platform";
-        return { name: d.name, lift, state: s.k === 0 ? (lift ? "up" : "shut") : s.k === steps ? (lift ? "down" : "open") : "moving", manual: s.manual, cycle: s.cycle > 0 };
+        if (d.kind === "platform") {
+          const stops = platformStops(d);
+          const at = stops.find((st) => st.k === s.k);
+          return { name: d.name, lift: true, stops: stops.map((st) => st.name), at: at ? stops.indexOf(at) : -1, state: at && s.k === s.t ? `at ${at.name}` : "moving", manual: s.manual, cycle: false };
+        }
+        return { name: d.name, lift: false, state: s.k === 0 ? "shut" : s.k === steps ? "open" : "moving", manual: s.manual, cycle: s.cycle > 0 };
       })
     }));
 }
 
-/** cmd: "open" | "close" | "cycle". Returns a short message for the player. */
+/**
+ * cmd: "open" | "close" | "cycle" for doors; lifts take "stop:<i>" (or "open" =
+ * bottom stop, "close" = top stop). Returns a short message for the player.
+ */
 export function commandDoor(record, doorIndex, cmd) {
   const s = record.doors?.[doorIndex];
   const d = TYPES[record.type]?.doors[doorIndex];
   if (!s || !d || !records.includes(record)) return "§cThat door no longer exists.";
+  if (d.kind === "platform") {
+    const stops = platformStops(d);
+    const i = cmd === "open" ? stops.length - 1 : cmd === "close" ? 0 : Number(String(cmd).split(":")[1]);
+    const st = stops[i];
+    if (!st) return "§cUnknown lift stop.";
+    s.t = st.k; s.manual = st.k !== 0; s.wait = 0;
+    save();
+    return s.k === st.k ? `§7${d.name} is already at the ${st.name}.` : `§a${d.name} moving to the ${st.name}.`;
+  }
   if (cmd === "open") { s.manual = true; s.cycle = 0; }
   else if (cmd === "close") { s.manual = false; s.cycle = 0; }
   else if (cmd === "cycle") { s.manual = false; s.cycle = CYCLE_MAX; s.seen = false; s.clear = 0; }
@@ -313,7 +342,6 @@ export function commandDoor(record, doorIndex, cmd) {
   } catch {
     // unloaded
   }
-  if (d.kind === "platform") return cmd === "open" ? `§a${d.name} lowering to the lower level.` : `§a${d.name} rising to the upper level.`;
   if (cmd === "close" && lit) return `§e${d.name}: a lever or redstone signal is holding it open — switch it off to close.`;
   if (cmd === "cycle") return `§a${d.name} opening.§7 It closes 3 s after you pass through (or after 60 s).`;
   return cmd === "open" ? `§a${d.name} opening.` : `§7${d.name} closing.`;

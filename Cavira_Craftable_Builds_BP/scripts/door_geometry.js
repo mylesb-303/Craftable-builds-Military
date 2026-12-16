@@ -54,6 +54,14 @@ export function platformBlock(d, x, z) {
   if ((x - d.x1) % 6 === 0 || (z - d.z1) % 6 === 0) return "minecraft:polished_blackstone";
   return "minecraft:iron_block";
 }
+/**
+ * Stops of a platform, top first: [{ y, name, k }] where y is the platform row
+ * at that stop and k its step (yTop - y). Two-stop lifts need no `stops` list.
+ */
+export function platformStops(d) {
+  const list = d.stops ?? [{ y: d.yTop, name: "upper level" }, { y: d.yBot, name: "lower level" }];
+  return list.map((s) => ({ ...s, k: d.yTop - s.y }));
+}
 /** Iron-bar ring cells round a platform. */
 export function platformRing(d) {
   const out = [];
@@ -119,7 +127,7 @@ export function inDoorSlot(d, x, y, z) {
 export function buildDoorShut(c, d) {
   if (d.kind === "platform") {
     for (let x = d.x1; x <= d.x2; x++) for (let z = d.z1; z <= d.z2; z++) c.set(x, d.yTop, z, c.P(platformBlock(d, x, z)));
-    for (const [x, z] of platformRing(d)) c.set(x, d.yBot + 1, z, c.P("minecraft:iron_bars"));
+    for (const st of platformStops(d).slice(1)) for (const [x, z] of platformRing(d)) c.set(x, st.y + 1, z, c.P("minecraft:iron_bars"));
     return;
   }
   if (d.kind === "lift") {

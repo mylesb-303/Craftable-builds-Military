@@ -29,35 +29,35 @@ export const STRUCTURES = {
   bunkers: [
     {
       id: "bunker_fire_team", name: "Fire Team Bunker",
-      description: "Small deep bunker: earth-covered blockhouse with firing slits and a blast door that rises out of the ground, a 2-wide stairwell 56 blocks down, then bunks, a generator room and a common room. Door: levers outside, inside and down in the bunker, or Tablet → Base Blast Doors.",
+      description: "Small deep bunker: earth-covered blockhouse with firing slits and a blast door that rises out of the ground, a 2-wide stairwell 56 blocks down, then bunks, a generator room and a common room. Door: levers outside, inside and down in the bunker, or Tablet → Base Blast Doors. Every wall, floor and roof is a 3-block shell with an obsidian core.",
       size: BUNKER_SIZES.bunker_fire_team, foundationDepth: BUNKER_FOUNDATION.bunker_fire_team, placementMode: "excavation"
     },
     {
       id: "bunker_platoon", name: "Platoon Bunker",
-      description: "Medium deep bunker: blockhouse and blast door, stairwell 56 blocks down to a central corridor with a bunk room, mess, armoury and comms room.",
+      description: "Medium deep bunker: blockhouse and blast door, stairwell 56 blocks down to a central corridor with a bunk room, mess, armoury and comms room. Every wall, floor and roof is a 3-block shell with an obsidian core.",
       size: BUNKER_SIZES.bunker_platoon, foundationDepth: BUNKER_FOUNDATION.bunker_platoon, placementMode: "excavation"
     },
     {
       id: "bunker_garrison", name: "Garrison Bunker (Two Levels)",
-      description: "Large two-level deep bunker: level 1 (56 down) armoury and mess; stairs to level 2 (72 down) with barracks, medical bay, generator room and stores, plus an escape ladder shaft to a hatch behind the blockhouse.",
+      description: "Large two-level deep bunker: level 1 (56 down) armoury and mess; stairs to level 2 (72 down) with barracks, medical bay, generator room and stores, plus an escape ladder shaft to a hatch behind the blockhouse. Every wall, floor and roof is a 3-block shell with an obsidian core.",
       size: BUNKER_SIZES.bunker_garrison, foundationDepth: BUNKER_FOUNDATION.bunker_garrison, placementMode: "excavation"
     },
     {
       id: "bunker_command", name: "Command Centre Bunker",
-      description: "Deep command centre: level 1 (56 down) decontamination room and guard armoury; level 2 (72 down) big map room with an item-frame map table, operations room with consoles and a screen wall, commander's office, comms, bunks and generator, plus an escape ladder shaft.",
+      description: "Deep command centre: level 1 (56 down) decontamination room and guard armoury; level 2 (72 down) big map room with an item-frame map table, operations room with consoles and a screen wall, commander's office, comms, bunks and generator, plus an escape ladder shaft. Every wall, floor and roof is a 3-block shell with an obsidian core.",
       size: BUNKER_SIZES.bunker_command, foundationDepth: BUNKER_FOUNDATION.bunker_command, placementMode: "excavation"
     }
   ],
   mountain: [
     {
       id: "mountain_fighter_base", name: "Hidden Mountain Fighter Base",
-      description: "Two-level base dug into a mountain. Runway level: arched 160-block runway tunnel with 8 side hangars (A1-A8), glass viewing bridge, a rock-camouflaged door that sinks into the ground, and a domed lift hall with a 25×25 AIRCRAFT LIFT. Hangar level, 24 blocks down: 6 hangars (B1-B6), command centre with a map table, operations room, briefing, mess, armoury and bunks, plus a stair tunnel. Door: levers. Lift: buttons at each level or Tablet → Base Blast Doors. Place it with the cliff face at the far end.",
+      description: "Three-level base dug into a mountain. Runway level: arched 160-block runway tunnel with 8 side hangars (A1-A8), glass viewing bridge, a rock-camouflaged door that sinks into the ground, and a domed lift hall with a 25×25 AIRCRAFT LIFT that stops at every level. Hangar level 1 (24 down): 8 hangars (B1-B8), stair tunnel up to the runway, stairs down to level 2. Hangar level 2 (48 down): 8 hangars (C1-C8), command centre with a map table and operations room, briefing, mess, armoury and bunks. Door: levers. Lift: the button at each level calls it there, or Tablet → Base Blast Doors. Place it with the cliff face at the far end; it digs about 51 blocks down.",
       size: BASE_SIZES.mountain_fighter_base, foundationDepth: BASE_FOUNDATION, placementMode: "excavation", options: "designator", sectionLen: 32,
       envelope: BASE_ENVELOPES.mountain_fighter_base
     },
     {
       id: "mountain_fighter_base_long", name: "Hidden Mountain Fighter Base (Long Runway)",
-      description: "The same two-level hidden base with a 240-block runway tunnel for longer take-off rolls.",
+      description: "The same three-level hidden base (24 underground hangars) with a 240-block runway tunnel for longer take-off rolls.",
       size: BASE_SIZES.mountain_fighter_base_long, foundationDepth: BASE_FOUNDATION, placementMode: "excavation", options: "designator", sectionLen: 32,
       envelope: BASE_ENVELOPES.mountain_fighter_base_long
     }
